@@ -41,6 +41,7 @@ pnpm build
 | `pnpm format:check`  | Prettier — check only                                               |
 | `pnpm convert …`     | Converts a PDF into a flipbook folder (see below)                   |
 | `pnpm pack:flipbook` | Builds the reader package file for goexperience (see below)         |
+| `pnpm blog:migrate`  | Checks (or with `--apply`, updates) the shared blog table (below)   |
 
 Run one package only: `pnpm --filter @vipgroup/flipbook test` (or `build`, `lint`, …).
 
@@ -195,6 +196,43 @@ docker compose up -d
 ```
 
 and install the new certificate on every PC (remove the old one first).
+
+## Blog database (Neon, shared with vipvisa.tn)
+
+The blog posts of the three sites live in one table, `blog_posts`, in vipvisa's Neon database
+(Module 1). vipvisa.tn reads it live, so its migrations are run by hand, never at start-up.
+
+1. In the repo's `.env`, set `BLOG_DATABASE_URL` to the Neon connection string (Neon → the
+   project → **Connect**).
+2. Before applying a migration, take a snapshot: Neon → **Branches** → **Create branch**.
+3. Check what would change (nothing is written), then apply:
+
+```bash
+pnpm blog:migrate
+```
+
+```bash
+pnpm blog:migrate --apply
+```
+
+On the office PC, from the studio container instead (no Node on Windows needed; run
+`docker compose up -d` first if `BLOG_DATABASE_URL` was just added to `.env`):
+
+```bash
+docker compose exec studio node --experimental-strip-types scripts/blog-migrate.mjs
+```
+
+```bash
+docker compose exec studio node --experimental-strip-types scripts/blog-migrate.mjs --apply
+```
+
+- Both list the migrations already applied and pending, then count the posts per site, language
+  and status. The password is never printed.
+- The pending migrations run in one transaction: if one fails, nothing changes. A migration waits at
+  most 10 s for the table (vipvisa.tn holds it only while serving a page); run it again if it
+  times out.
+- To go back: Neon → **Branches** → the snapshot → restore it onto the main branch.
+- Tests: `test/blog-schema.test.ts` uses `TEST_DATABASE_URL`, like the library tests above.
 
 ## Use the studio
 

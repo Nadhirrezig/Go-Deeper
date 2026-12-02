@@ -61,6 +61,20 @@ Decisions taken for Module 1:
 - **Migrations:** numbered, recorded in `blog_schema_migrations`, run by hand with
   `pnpm blog:migrate` (a dry run; `--apply` changes the database). Never at start-up: the table is
   live on vipvisa.tn.
+- Done in B1: `packages/shared/src/blog.ts` (`BLOG_SITES`, `BLOG_SITE_NAMES`, `BLOG_LOCALES`,
+  `BLOG_STATUSES`, `BLOG_SOURCES`, `BLOG_CONTENT_FORMATS`, `isBlog*`, `BlogPost` = one row).
+  `apps/studio/lib/blog/schema.ts`, migration 1: creates vipvisa's table if missing; drops the keys
+  on `slug` alone and stops (rollback) on any other key; adds `id` (primary key), `group_id`,
+  `site`, `locale`, `status`, `source`, `content_format`, `cover_image`, `updated_at`,
+  `published_at`; `created_at` becomes NOT NULL; existing rows become vipvisa / en / published /
+  n8n / text with `updated_at = published_at = created_at`; UNIQUE (site, locale, slug) and
+  (group_id, locale); CHECKs matching the shared lists; index (site, status, date DESC);
+  `lock_timeout` 10 s. Also `blogMigrationPlan`, `migrateBlog` (advisory lock 4101976),
+  `blogPostCounts`. `scripts/blog-migrate.mjs` runs that file with Node's type stripping, so it
+  keeps no runtime imports and no enums. Tests in `test/blog-schema.test.ts` replay vipvisa's exact
+  INSERT and SELECT before and after. Transitional defaults (`site 'vipvisa'`, `locale 'en'`,
+  `status 'published'`, `source 'n8n'`) keep vipvisa's API working; rows it adds before B2 have
+  `published_at` NULL (B2 fills them).
 
 ## Module 2 — Flipbooks (done)
 

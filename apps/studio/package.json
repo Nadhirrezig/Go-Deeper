@@ -9,7 +9,8 @@
     "start": "next start -H 0.0.0.0 -p 3000",
     "typecheck": "node scripts/clean-dev-types.mjs && tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "blog:migrate": "node --env-file-if-exists=../../.env --experimental-strip-types --disable-warning=ExperimentalWarning scripts/blog-migrate.mjs"
   },
   "dependencies": {
     "@vipgroup/flipbook": "workspace:*",
