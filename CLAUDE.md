@@ -94,6 +94,16 @@ Decisions taken for Module 1:
   sites, sitemap, API (201, 409, other site's slug allowed). Already true before B2: vipvisa's
   `pnpm lint` fails (`next lint` is gone in Next 16, ESLint not installed), its build needs
   `DATABASE_URL` (`generateStaticParams`), and `app/sitemap.ts` lists English addresses only.
+- Done in B3: `/blogs` (`app/blogs/page.tsx`, `force-dynamic`), reached from the home card.
+  `lib/blog/db.ts` (`getBlogPool`: pg pool from `BLOG_DATABASE_URL`, max 3, on globalThis; null when
+  unset), `lib/blog/filter.ts` (`parseBlogFilter`, `blogListHref`: filters and page in the address,
+  a filter change goes back to page 1; French labels), `lib/blog/posts.ts` (`listBlogPosts`: one
+  line per `group_id`, versions French first; title = French version's when there is one;
+  `source` = first version's; status filter = any version has it; newest `updated_at` first; 50
+  per page, total counted apart). Components in `components/blog/` (filters as links with
+  `aria-current`, list with a coloured dot per version, pager hidden on one page and past the
+  last). States: no `BLOG_DATABASE_URL`, read error, no post, no post for these filters, page
+  past the end. Tests: `blog-filter`, `blog-list-ui` (jsdom), `blog-posts` (PostgreSQL).
 
 ## Module 2 — Flipbooks (done)
 

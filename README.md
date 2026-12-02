@@ -240,7 +240,7 @@ On the office PC it runs with Docker (above). For development, start it with `pn
 `pnpm build && pnpm start` for production speed) and open http://localhost:3000, or
 `http://<pc-ip>:3000` from another device on the office network.
 
-- **Home**: the Flipbooks card (Blogs comes later).
+- **Home**: the Flipbooks and Blogs cards.
 - **Flipbooks** (`/flipbooks`): one glass folder per folder. Click a folder to fan out its
   flipbooks (covers); click one to open it. The `···` key of a folder: **Nouveau flipbook**
   (upload a PDF into it), **Renommer**, **Supprimer** (only when empty, never the last folder).
@@ -265,6 +265,12 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   always safe. Online books carry an "En ligne" badge in their folder ("En ligne · 2" when on both
   sites; hover it for their names).
 
+- **Blogs** (`/blogs`, needs `BLOG_DATABASE_URL`): the posts of the three sites, from the shared
+  Neon table (see "Blog database"), one line per post with its site, source (n8n or Studio), date
+  and the status of each language version ("FR · Brouillon", "EN · En ligne"). Filters by site,
+  status (a post with a draft version shows under Brouillon) and source; 50 posts per page, the
+  most recently changed first. Read only for now: editing comes next.
+
 Books converted with `pnpm convert` appear in "Général" the next time the studio starts. A
 conversion cut short by stopping the studio is shown as "Conversion interrompue".
 
@@ -284,6 +290,7 @@ finish).
 | `VIPDESTINATIONS_URL`                                            | `https://www.vipdestinations.fr` | Same, for VIP Destinations                                |
 | `POSTGRES_PASSWORD`                                              | none (required by Docker)        | Password of the studio's PostgreSQL database              |
 | `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` or `DATABASE_URL` | none                             | Outside Docker: use PostgreSQL instead of library.json    |
+| `BLOG_DATABASE_URL`                                              | none                             | The shared blog table (vipvisa's Neon database)           |
 
 Set them in `.env` (see `.env.example`).
 
