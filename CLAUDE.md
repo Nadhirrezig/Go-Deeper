@@ -75,6 +75,25 @@ Decisions taken for Module 1:
   INSERT and SELECT before and after. Transitional defaults (`site 'vipvisa'`, `locale 'en'`,
   `status 'published'`, `source 'n8n'`) keep vipvisa's API working; rows it adds before B2 have
   `published_at` NULL (B2 fills them).
+- **Languages on the sites (B2, option A):** a page in one language lists that language's posts
+  plus the other language's posts that have no version in it yet (shown as they are, with
+  `lang` set). The other version's slug redirects (307) to this language's version.
+- **HTML safety:** the sites render `html` content as it is. The studio must clean it when it saves
+  (B4); vipvisa's API only writes `text`.
+- Done in B2 (vipvisa, branch `claude/compassionate-maxwell-gt1po0`): `src/lib/blog.ts` reads only
+  `site = 'vipvisa' AND status = 'published'`: `getBlogPosts(locale)` (list page and the three
+  sitemaps), `findBlogPost(slug, locale)` (this language's row first, else the other's; redirect
+  when the post has a version in this language; `versions` give the hreflang links),
+  `getAllBlogSlugs`, `isBlogSlugTaken` (drafts included). The API writes every column (vipvisa /
+  en / published / n8n / text, `published_at = now()`) and answers 409 on a unique violation
+  (23505). `blog-article.tsx` renders `html` through `dangerouslySetInnerHTML` with Tailwind
+  arbitrary-variant styles; title and article carry the post's `lang`. Migration 2 (here):
+  `published_at = created_at` for published rows without one, run once B2 is online. Tested on a
+  local copy of the table through vipvisa's own Neon driver (its `fetch` answered by a local
+  PostgreSQL): lists in both languages, fallbacks, redirects, hreflang, 404 for drafts and other
+  sites, sitemap, API (201, 409, other site's slug allowed). Already true before B2: vipvisa's
+  `pnpm lint` fails (`next lint` is gone in Next 16, ESLint not installed), its build needs
+  `DATABASE_URL` (`generateStaticParams`), and `app/sitemap.ts` lists English addresses only.
 
 ## Module 2 — Flipbooks (done)
 
