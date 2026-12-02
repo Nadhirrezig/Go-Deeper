@@ -13,11 +13,16 @@
     "blog:migrate": "node --env-file-if-exists=../../.env --experimental-strip-types --disable-warning=ExperimentalWarning scripts/blog-migrate.mjs"
   },
   "dependencies": {
+    "@tiptap/core": "~3.34.0",
+    "@tiptap/pm": "~3.34.0",
+    "@tiptap/react": "~3.34.0",
+    "@tiptap/starter-kit": "~3.34.0",
     "@vipgroup/flipbook": "workspace:*",
     "next": "16.4.6",
     "pg": "^8.23.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "sanitize-html": "^2.18.2"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
@@ -26,6 +31,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/sanitize-html": "^2.16.2",
     "@vipgroup/shared": "workspace:*",
     "eslint-config-next": "16.4.6",
     "jsdom": "^31.0.1",
