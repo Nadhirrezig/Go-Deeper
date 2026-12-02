@@ -1,9 +1,10 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { BlogFilters } from "../../components/blog/blog-filters";
 import { BlogPagination } from "../../components/blog/blog-pagination";
 import { BlogPostList } from "../../components/blog/blog-post-list";
+import { BlogDatabaseMissing, Notice } from "../../components/blog/notice";
 import { Breadcrumb } from "../../components/ui/breadcrumb";
+import { buttonClass } from "../../components/ui/button";
 import { getBlogPool } from "../../lib/blog/db";
 import { blogListHref, hasBlogFilter, parseBlogFilter } from "../../lib/blog/filter";
 import { listBlogPosts, type BlogPostPage } from "../../lib/blog/posts";
@@ -11,10 +12,6 @@ import { articleCount } from "../../lib/format";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Blogs — VipGroup Studio" };
-
-function Notice({ children }: { children: ReactNode }) {
-  return <p className="glass rounded-2xl p-6 text-sm text-muted-foreground">{children}</p>;
-}
 
 export default async function BlogsPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -36,16 +33,23 @@ export default async function BlogsPage(props: {
       <Breadcrumb items={[{ label: "Studio", href: "/" }, { label: "Blogs" }]} />
       <div className="flex flex-wrap items-end justify-between gap-2">
         <h1 className="text-3xl font-semibold tracking-tight">Blogs</h1>
-        {result && (
-          <p className="font-mono text-sm text-muted-foreground">{articleCount(result.total)}</p>
-        )}
+        <div className="flex items-center gap-4">
+          {result && (
+            <p className="font-mono text-sm text-muted-foreground">{articleCount(result.total)}</p>
+          )}
+          {pool && (
+            <Link
+              href={filter.site ? `/blogs/new?site=${filter.site}` : "/blogs/new"}
+              className={buttonClass.primary}
+            >
+              Nouvel article
+            </Link>
+          )}
+        </div>
       </div>
 
       {!pool ? (
-        <Notice>
-          Les blogs ne sont pas reliés à leur base : ajoutez <code>BLOG_DATABASE_URL</code> au
-          fichier <code>.env</code> (README, « Blog database »), puis redémarrez le studio.
-        </Notice>
+        <BlogDatabaseMissing />
       ) : error ? (
         <Notice>Impossible de lire les articles : {error}</Notice>
       ) : (

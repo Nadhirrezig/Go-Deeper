@@ -43,3 +43,45 @@ html {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
+
+/* The blog editor's content (Tiptap): close to how the sites show a post. */
+.blog-editor-content {
+  font-size: 16px;
+  line-height: 1.7;
+}
+.blog-editor-content > * + * {
+  margin-top: 0.75em;
+}
+.blog-editor-content h2 {
+  font-size: 1.4em;
+  font-weight: 600;
+  margin-top: 1.2em;
+}
+.blog-editor-content h3 {
+  font-size: 1.15em;
+  font-weight: 600;
+  margin-top: 1em;
+}
+.blog-editor-content ul {
+  list-style: disc;
+  padding-left: 1.5em;
+}
+.blog-editor-content ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.blog-editor-content blockquote {
+  border-left: 3px solid var(--color-border);
+  padding-left: 1em;
+  font-style: italic;
+}
+.blog-editor-content a {
+  text-decoration: underline;
+}
+.blog-editor-content code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.blog-editor-content hr {
+  border-color: var(--color-border);
+}

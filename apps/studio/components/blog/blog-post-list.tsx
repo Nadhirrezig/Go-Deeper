@@ -1,4 +1,5 @@
 import { BLOG_SITE_NAMES } from "@vipgroup/shared";
+import Link from "next/link";
 import { BLOG_SOURCE_LABELS, BLOG_STATUS_LABELS } from "../../lib/blog/filter";
 import type { BlogPostSummary } from "../../lib/blog/posts";
 import { formatDate } from "../../lib/format";
@@ -13,9 +14,13 @@ export function BlogPostList({ posts }: { posts: BlogPostSummary[] }) {
           className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex min-w-0 flex-col gap-1">
-            <p lang={post.versions[0]?.locale} className="truncate font-medium">
+            <Link
+              href={`/blogs/${post.groupId}`}
+              lang={post.versions[0]?.locale}
+              className="truncate rounded font-medium hover:underline"
+            >
               {post.title}
-            </p>
+            </Link>
             <p className="text-sm text-muted-foreground">
               {BLOG_SITE_NAMES[post.site]} · {BLOG_SOURCE_LABELS[post.source]} ·{" "}
               {formatDate(post.date)}
