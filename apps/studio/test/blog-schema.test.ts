@@ -90,6 +90,25 @@ async function insertPost(columns: Record<string, unknown>): Promise<void> {
 
 const pgError = (code: string) => expect.objectContaining({ code });
 
+/** Every migration's version, in order: what a first run applies. */
+const ALL = BLOG_MIGRATIONS.map((m) => m.version);
+
+/** The database as B1 left it: migration 1 only, recorded. */
+async function migrateToB1(): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(BLOG_MIGRATIONS[0]!.sql);
+    await client.query(
+      "CREATE TABLE blog_schema_migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())",
+    );
+    await client.query("INSERT INTO blog_schema_migrations (version) VALUES (1)");
+    await client.query("COMMIT");
+  } finally {
+    client.release();
+  }
+}
+
 describe("blog migrations list", () => {
   it("numbers its migrations 1, 2, 3… in order", () => {
     expect(BLOG_MIGRATIONS.map((m) => m.version)).toEqual(
@@ -120,7 +139,7 @@ describe.skipIf(!url)("shared blog table (PostgreSQL)", () => {
        VALUES ('no-created-at', 't', 'd', 'c', 'a', '2026-10-15', '1 min read', NULL)`,
     );
 
-    expect(await migrateBlog(pool)).toEqual([1]);
+    expect(await migrateBlog(pool)).toEqual(ALL);
 
     const { rows } = await pool.query(
       `SELECT slug, id, group_id, site, locale, status, source, content_format, cover_image,
@@ -157,11 +176,11 @@ describe.skipIf(!url)("shared blog table (PostgreSQL)", () => {
     await legacyTable();
     expect(await blogMigrationPlan(pool)).toEqual({
       applied: [],
-      pending: [{ version: 1, description: BLOG_MIGRATIONS[0]!.description }],
+      pending: BLOG_MIGRATIONS.map(({ version, description }) => ({ version, description })),
     });
-    expect(await migrateBlog(pool)).toEqual([1]);
+    expect(await migrateBlog(pool)).toEqual(ALL);
     expect(await migrateBlog(pool)).toEqual([]);
-    expect(await blogMigrationPlan(pool)).toEqual({ applied: [1], pending: [] });
+    expect(await blogMigrationPlan(pool)).toEqual({ applied: ALL, pending: [] });
   });
 
   it("keeps vipvisa.tn's own INSERT and SELECT working", async () => {
@@ -247,9 +266,30 @@ describe.skipIf(!url)("shared blog table (PostgreSQL)", () => {
     expect((await vipvisaSelect()).rows.map((r) => r.slug)).toEqual(["kept"]);
   });
 
+  it("dates the posts vipvisa.tn's API added between B1 and B2 (migration 2)", async () => {
+    await legacyTable();
+    await vipvisaInsert("before-b1");
+    await migrateToB1();
+    await vipvisaInsert("between"); // the API before B2: published, no published_at
+    await insertPost({ slug: "a-draft", status: "draft" });
+    const { rows: before } = await pool.query<{ published_at: Date }>(
+      "SELECT published_at FROM blog_posts WHERE slug = 'before-b1'",
+    );
+
+    expect(await migrateBlog(pool)).toEqual([2]);
+
+    const { rows } = await pool.query(
+      `SELECT slug, published_at, created_at FROM blog_posts ORDER BY slug`,
+    );
+    const bySlug = Object.fromEntries(rows.map((r) => [r.slug, r]));
+    expect(bySlug.between.published_at).toEqual(bySlug.between.created_at);
+    expect(bySlug["a-draft"].published_at).toBeNull();
+    expect(bySlug["before-b1"].published_at).toEqual(before[0]!.published_at);
+  });
+
   it("creates the table in an empty database", async () => {
     expect(await blogPostCounts(pool)).toBeNull();
-    expect(await migrateBlog(pool)).toEqual([1]);
+    expect(await migrateBlog(pool)).toEqual(ALL);
     expect(await blogPostCounts(pool)).toEqual([]);
   });
 

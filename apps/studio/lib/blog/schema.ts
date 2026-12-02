@@ -97,6 +97,16 @@ export const BLOG_MIGRATIONS: readonly { version: number; description: string; s
       CREATE INDEX blog_posts_site_status_date ON blog_posts (site, status, date DESC);
     `,
   },
+  {
+    version: 2,
+    description:
+      "published_at for the posts vipvisa.tn's API added before B2 (run once B2 is online there)",
+    sql: `
+      SET LOCAL lock_timeout = '10s';
+      UPDATE blog_posts SET published_at = created_at
+       WHERE status = 'published' AND published_at IS NULL;
+    `,
+  },
 ];
 
 /** Advisory lock key: two `blog:migrate` runs never overlap. */
