@@ -26,6 +26,11 @@ export function flipbookCount(n: number): string {
   return `${n} ${n > 1 ? "flipbooks" : "flipbook"}`;
 }
 
+/** "1 article", "0 article", "126 articles" (French: 0 and 1 are singular). */
+export function articleCount(n: number): string {
+  return `${n} ${n > 1 ? "articles" : "article"}`;
+}
+
 /** "12 pages", "1 page". */
 export function pageCountLabel(n: number | undefined): string {
   if (n === undefined) return "—";
