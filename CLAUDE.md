@@ -15,11 +15,58 @@ Rules for you:
 - End every step with: what you built, how to test it (exact commands), and any open issues.
 - Keep commits small, one per logical change, message in English, imperative mood.
 
-## What we are building now: Module 2 — Flipbooks
+## What we are building now: Module 1 — Blog
 
-A Heyzine-style tool: the team uploads a PDF, the app converts it into a page-flip book, and goexperience.travel shows it to visitors. Module 1 (blog review) comes later — do not start it.
+The blogs of the three sites (VIP Visa, VIP Destinations, GO Experience) are written and published
+from the studio. n8n workflows write drafts; the team edits them (text, SEO, images, FR / EN) or
+writes its own posts, saved as drafts or published. Module 2 (flipbooks, below) is done.
+
+```
+n8n ──draft──┐
+             ▼
+studio ──create / edit / publish──▶ blog_posts (vipvisa's Neon database)
+                                      │ each site reads its own published rows
+         vipvisa.tn · www.vipdestinations.fr · goexperience.travel
+```
 
 ### Roadmap (do not jump ahead)
+
+| Step | Repo | Content |
+| --- | --- | --- |
+| B1 | Go-Deeper | `blog_posts` becomes shared: migration + `pnpm blog:migrate`, blog types in `packages/shared` |
+| ‖ | Nadhir | Neon backup branch, `BLOG_DATABASE_URL` in the office `.env`, run the migration |
+| B2 | vipvisa | Show only `site = 'vipvisa' AND status = 'published'`; render `html` content; its API fills the new columns. Online before any draft reaches the table |
+| B3 | Go-Deeper | Studio › Blog: list of posts, filters by site, status and source |
+| B4 | Go-Deeper | Editor (Tiptap): FR / EN tabs, SEO fields (title, description, slug, labels), save as draft |
+| B5 | Go-Deeper | Images: new public R2 bucket, cover image and images in the text |
+| B6 | Go-Deeper | AI translation FR ↔ EN |
+| B7 | Go-Deeper | Publish / unpublish / delete, preview |
+| B8 | n8n | The VIP VISA workflow writes a draft to `blog_posts` instead of calling vipvisa's API; its keys move to n8n credentials |
+| B9 | goexperience | `/[locale]/blog` and `/[locale]/blog/[slug]` read the published `goexperience` posts |
+| B10 | event.vip | `/blog` and `/blog/[slug]` read the published `vipdestinations` posts |
+| Later | | Scheduled publishing · AI images · n8n workflows for VIP Destinations and GO Experience · sitemap and SEO markup · drop the transitional column defaults (after B2 and B8) |
+
+Decisions taken for Module 1:
+- **One shared table:** vipvisa's existing Neon table `blog_posts`, extended: columns are added,
+  none is removed or renamed, so vipvisa keeps working until B2. Each site reads only its own
+  published rows. The studio's own PostgreSQL (the flipbook library) is unrelated.
+- **One row per language:** a post has one row per locale (`fr`, `en`); its versions share
+  `group_id`. A slug is unique per site and language.
+- **Content:** `content_format` is `text` (paragraphs separated by blank lines, as n8n writes today)
+  or `html` (the studio's editor).
+- **Editor:** Tiptap, a Word-like editor (dependency approved, added in B4).
+- **Images:** a new public R2 bucket behind a custom domain, shared by the three sites (B5).
+- **Connection:** the studio reaches Neon with `pg` (already used for the library) through
+  `BLOG_DATABASE_URL`, separate from `DATABASE_URL` / `PG*`, which mean the library.
+- **Migrations:** numbered, recorded in `blog_schema_migrations`, run by hand with
+  `pnpm blog:migrate` (a dry run; `--apply` changes the database). Never at start-up: the table is
+  live on vipvisa.tn.
+
+## Module 2 — Flipbooks (done)
+
+A Heyzine-style tool: the team uploads a PDF, the app converts it into a page-flip book, and goexperience.travel shows it to visitors.
+
+### Roadmap
 
 | Step | Content |
 | --- | --- |
