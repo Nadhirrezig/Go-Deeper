@@ -29,21 +29,15 @@ export default async function HomePage() {
             </span>
           </span>
         </Link>
-        {/* Module 1 (blogs) comes later: visible, not usable. */}
-        <div
-          role="link"
-          aria-disabled="true"
-          aria-label="Blogs (bientôt)"
-          className={card + " cursor-not-allowed opacity-60"}
+        <Link
+          href="/blogs"
+          className={card + " transition hover:-translate-y-0.5 hover:bg-white/75"}
         >
-          <span className="flex items-start justify-between gap-4">
-            <span className="text-2xl font-semibold tracking-tight">Blogs</span>
-            <span className="rounded-full bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white">
-              Bientôt
-            </span>
+          <span className="text-2xl font-semibold tracking-tight">Blogs</span>
+          <span className="text-sm text-muted-foreground">
+            Articles de VIP Visa, VIP Destinations et GO Experience
           </span>
-          <span className="text-sm text-muted-foreground">Relecture des articles de blog</span>
-        </div>
+        </Link>
       </div>
     </main>
   );
