@@ -37,19 +37,9 @@ const okSave = (groupId = "g-1") =>
   }));
 
 describe("BlogEditor: a new post", () => {
-  it("makes the slug from the title until it is typed by hand", async () => {
-    const user = userEvent.setup();
+  it("has no slug field: the address is made from the title when saving", () => {
     render(<BlogEditor post={{ site: "vipvisa", versions: {} }} save={okSave()} />);
-    const title = screen.getByLabelText("Titre");
-    const slug = screen.getByLabelText("Lien (slug)") as HTMLInputElement;
-
-    await user.type(title, "Visa Schengen : été 2027");
-    expect(slug.value).toBe("visa-schengen-ete-2027");
-
-    await user.clear(slug);
-    await user.type(slug, "mon-lien");
-    await user.type(title, " !");
-    expect(slug.value).toBe("mon-lien");
+    expect(screen.queryByLabelText(/slug|Lien/i)).toBeNull();
   });
 
   it("saves the draft, then takes the post's address and keeps editing", async () => {
@@ -74,7 +64,6 @@ describe("BlogEditor: a new post", () => {
         expect.objectContaining({
           locale: "fr",
           title: "Un week-end à Istanbul",
-          slug: "un-week-end-a-istanbul",
           labels: ["Turquie", " ", " Week-end"],
           content: "<p>Bonjour</p>",
         }),
@@ -89,7 +78,7 @@ describe("BlogEditor: a new post", () => {
     expect(save.mock.calls[1]![0]).toMatchObject({
       groupId: "g-42",
       versions: [
-        { id: "row-1", updatedAt: "2026-12-02T10:00:00.000Z", slug: "un-week-end-a-istanbul" },
+        { id: "row-1", updatedAt: "2026-12-02T10:00:00.000Z", title: "Un week-end à Istanbul (2)" },
       ],
     });
   });
@@ -99,7 +88,7 @@ describe("BlogEditor: a new post", () => {
     const save = vi.fn<Save>(async () => ({
       ok: false,
       errors: {
-        versions: { en: { slug: "Ce lien est déjà pris par un autre article de ce site." } },
+        versions: { en: { title: "Le titre dépasse 200 caractères." } },
       },
     }));
     render(<BlogEditor post={{ site: "vipvisa", versions: {} }} save={save} />);
@@ -115,11 +104,7 @@ describe("BlogEditor: a new post", () => {
     await user.click(screen.getByRole("tab", { name: /Français/ }));
     await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
 
-    await waitFor(() =>
-      expect(
-        screen.getByText("Ce lien est déjà pris par un autre article de ce site."),
-      ).toBeTruthy(),
-    );
+    await waitFor(() => expect(screen.getByText("Le titre dépasse 200 caractères.")).toBeTruthy());
     expect(screen.getByRole("tab", { name: /Anglais/ }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("tab", { name: /Anglais.*à corriger/ })).toBeTruthy();
   });
@@ -137,7 +122,6 @@ describe("BlogEditor: an n8n post online in English", () => {
         locale: "en",
         published: true,
         title: "Visa guide",
-        slug: "visa-guide",
         description: "d",
         labels: ["Tips"],
         date: "2026-12-01",
@@ -170,7 +154,7 @@ describe("BlogEditor: an n8n post online in English", () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0]![0]).toMatchObject({
       groupId: "g-7",
-      versions: [{ locale: "fr", title: "Guide du visa", slug: "guide-du-visa" }],
+      versions: [{ locale: "fr", title: "Guide du visa" }],
     });
     expect((save.mock.calls[0]![0] as { versions: unknown[] }).versions).toHaveLength(1);
   });

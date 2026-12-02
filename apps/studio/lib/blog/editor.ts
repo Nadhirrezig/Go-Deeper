@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { BlogPost, BlogSite } from "@vipgroup/shared";
-import type { Pool } from "pg";
+import { slugify } from "@vipgroup/shared";
+import type { BlogLocale, BlogPost, BlogSite } from "@vipgroup/shared";
+import type { Pool, PoolClient } from "pg";
 import { BLOG_AUTHOR, versionName } from "./draft";
 import type { BlogDraftErrors, BlogPostDraft, SaveBlogResult, SavedBlogVersion } from "./draft";
 import { cleanBlogHtml, readTime } from "./html";
@@ -75,15 +76,63 @@ export async function getBlogPostGroup(pool: Pool, groupId: string): Promise<Blo
 
 const fail = (errors: BlogDraftErrors): SaveBlogResult => ({ ok: false, errors });
 
+/** Longest slug the studio makes, leaving room for "-2", "-3"… within the sites' 120. */
+const SLUG_BASE_MAX = 110;
+
+/**
+ * The slug of a draft version, made from its title (the team never types one): the title in
+ * lowercase without accents, or "article", followed by "-2", "-3"… when another post of the same
+ * site and language already uses it.
+ */
+async function freeSlug(
+  client: PoolClient,
+  site: BlogSite,
+  locale: BlogLocale,
+  groupId: string,
+  title: string,
+): Promise<string> {
+  const base = slugify(title).slice(0, SLUG_BASE_MAX).replace(/-+$/, "") || "article";
+  // Slugs hold only a-z, 0-9 and dashes: no LIKE wildcard can appear in `base`.
+  const { rows } = await client.query<{ slug: string }>(
+    `SELECT slug FROM blog_posts
+      WHERE site = $1 AND locale = $2 AND group_id <> $3 AND (slug = $4 OR slug LIKE $5)`,
+    [site, locale, groupId, base, `${base}-%`],
+  );
+  const taken = new Set(rows.map((row) => row.slug));
+  let slug = base;
+  for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
+  return slug;
+}
+
+/** A unique key refused the write: two saves raced for the same slug or language. */
+const isUniqueViolation = (error: unknown) =>
+  error instanceof Error && "code" in error && error.code === "23505";
+
 /**
  * Saves a checked draft (checkBlogDraft) in one transaction: updates the versions that exist (drafts
- * only, unchanged since they were loaded) and adds the new ones as studio drafts. Content is
- * cleaned and stored as HTML; the author is BLOG_AUTHOR.
+ * only, unchanged since they were loaded) and adds the new ones as studio drafts. Each version's
+ * slug is made from its title (freeSlug), so it follows the title while the version is a draft.
+ * Content is cleaned and stored as HTML; the author is BLOG_AUTHOR. A save that raced another one
+ * is tried again (twice at most), so a slug taken meanwhile simply gets the next number.
  */
 export async function saveBlogPostDraft(
   pool: Pool,
   draft: BlogPostDraft,
   newId: () => string = randomUUID,
+): Promise<SaveBlogResult> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await saveOnce(pool, draft, newId);
+    } catch (error) {
+      if (!isUniqueViolation(error) || attempt === 3) throw error;
+    }
+  }
+}
+
+async function saveOnce(
+  pool: Pool,
+  draft: BlogPostDraft,
+  newId: () => string,
 ): Promise<SaveBlogResult> {
   const client = await pool.connect();
   try {
@@ -121,27 +170,12 @@ export async function saveBlogPostDraft(
       }
     }
 
-    // A slug is unique per site and language: say which one clashes rather than fail on the key.
-    const { rows: clashes } = await client.query<{ locale: "fr" | "en" }>(
-      `SELECT locale FROM blog_posts
-        WHERE site = $1 AND group_id <> $2
-          AND (locale, slug) IN (SELECT * FROM unnest($3::text[], $4::text[]))`,
-      [site, groupId, draft.versions.map((v) => v.locale), draft.versions.map((v) => v.slug)],
-    );
-    if (clashes.length) {
-      await client.query("ROLLBACK");
-      const versions: NonNullable<BlogDraftErrors["versions"]> = {};
-      for (const clash of clashes) {
-        versions[clash.locale] = { slug: "Ce lien est déjà pris par un autre article de ce site." };
-      }
-      return fail({ versions });
-    }
-
     const saved: SavedBlogVersion[] = [];
     for (const version of draft.versions) {
       const content = cleanBlogHtml(version.content);
+      const slug = await freeSlug(client, site, version.locale, groupId, version.title);
       const values = [
-        version.slug,
+        slug,
         version.title,
         version.description,
         JSON.stringify(version.labels),
@@ -179,12 +213,6 @@ export async function saveBlogPostDraft(
     return { ok: true, groupId, versions: saved };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
-    // Two saves at once with the same slug: the key catches what the check above could not.
-    if (error instanceof Error && "code" in error && error.code === "23505") {
-      return fail({
-        form: "Ce lien vient d’être pris par un autre article : changez-le et réessayez.",
-      });
-    }
     throw error;
   } finally {
     client.release();

@@ -4,7 +4,6 @@ import { checkBlogDraft } from "../lib/blog/draft";
 const version = (changes: Record<string, unknown> = {}) => ({
   locale: "fr",
   title: "  Guide du visa  ",
-  slug: "guide-du-visa",
   description: "",
   labels: [" Schengen ", "", "Guide"],
   date: "2026-12-02",
@@ -13,7 +12,7 @@ const version = (changes: Record<string, unknown> = {}) => ({
 });
 
 describe("checkBlogDraft", () => {
-  it("accepts a draft with a title and a slug, and trims it", () => {
+  it("accepts a draft with a title, and trims it", () => {
     const result = checkBlogDraft({ site: "vipvisa", versions: [version()] });
     expect(result).toEqual({
       ok: true,
@@ -26,7 +25,6 @@ describe("checkBlogDraft", () => {
             updatedAt: undefined,
             locale: "fr",
             title: "Guide du visa",
-            slug: "guide-du-visa",
             description: "",
             labels: ["Schengen", "Guide"],
             date: "2026-12-02",
@@ -41,7 +39,7 @@ describe("checkBlogDraft", () => {
     const result = checkBlogDraft({
       site: "goexperience",
       versions: [
-        version({ title: " ", slug: "Guide Visa", date: "2026-02-30" }),
+        version({ title: " ", date: "2026-02-30" }),
         version({
           locale: "en",
           title: "x".repeat(201),
@@ -56,7 +54,6 @@ describe("checkBlogDraft", () => {
         versions: {
           fr: {
             title: "Le titre est obligatoire.",
-            slug: "Lien invalide : lettres minuscules sans accents, chiffres et tirets (120 au plus).",
             date: "Date invalide.",
           },
           en: {

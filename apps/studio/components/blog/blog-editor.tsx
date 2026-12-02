@@ -1,6 +1,6 @@
 "use client";
 
-import { BLOG_SITE_NAMES, BLOG_SITES, slugify } from "@vipgroup/shared";
+import { BLOG_SITE_NAMES, BLOG_SITES } from "@vipgroup/shared";
 import type { BlogLocale, BlogSite, BlogSource } from "@vipgroup/shared";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import {
@@ -22,7 +22,6 @@ export interface EditorVersion {
   /** Online: shown, not editable (publishing comes later). */
   published: boolean;
   title: string;
-  slug: string;
   description: string;
   labels: string[];
   date: string;
@@ -39,8 +38,6 @@ export interface EditorPost {
 interface FormVersion extends Omit<EditorVersion, "labels"> {
   /** As typed: "Schengen, Guide". */
   labels: string;
-  /** The slug follows the title until it is edited by hand (new versions only). */
-  slugTouched: boolean;
 }
 
 const LOCALES: BlogLocale[] = ["fr", "en"];
@@ -53,20 +50,17 @@ const emptyVersion = (locale: BlogLocale, date: string): FormVersion => ({
   locale,
   published: false,
   title: "",
-  slug: "",
   description: "",
   labels: "",
   date,
   content: "",
-  slugTouched: false,
 });
 
 function initialVersions(post: EditorPost): Partial<Record<BlogLocale, FormVersion>> {
   const versions: Partial<Record<BlogLocale, FormVersion>> = {};
   for (const locale of LOCALES) {
     const version = post.versions[locale];
-    if (version)
-      versions[locale] = { ...version, labels: version.labels.join(", "), slugTouched: true };
+    if (version) versions[locale] = { ...version, labels: version.labels.join(", ") };
   }
   // A new post starts with its French version.
   if (!versions.fr && !versions.en) versions.fr = emptyVersion("fr", today());
@@ -107,9 +101,7 @@ export function BlogEditor({
     setVersions((previous) => {
       const current = previous[locale];
       if (!current) return previous;
-      const next = { ...current, ...change };
-      if (change.title !== undefined && !current.slugTouched) next.slug = slugify(change.title);
-      return { ...previous, [locale]: next };
+      return { ...previous, [locale]: { ...current, ...change } };
     });
     changed();
   }
@@ -143,7 +135,6 @@ export function BlogEditor({
         updatedAt: version.updatedAt,
         locale: version.locale,
         title: version.title,
-        slug: version.slug,
         description: version.description,
         labels: version.labels.split(","),
         date: version.date,
@@ -161,12 +152,7 @@ export function BlogEditor({
         for (const saved of result.versions) {
           const version = next[saved.locale];
           if (version)
-            next[saved.locale] = {
-              ...version,
-              id: saved.id,
-              updatedAt: saved.updatedAt,
-              slugTouched: true,
-            };
+            next[saved.locale] = { ...version, id: saved.id, updatedAt: saved.updatedAt };
         }
         return next;
       });
@@ -336,7 +322,6 @@ function VersionFields({
     "aria-invalid": errors?.[field] ? true : undefined,
     "aria-describedby": errors?.[field] || hint ? `${id(field)}-note` : undefined,
   });
-  const slugHint = `Adresse de l’article : …/blog/${version.slug || "…"}`;
   const descriptionHint = `${version.description.length} caractères · 120 à 160 conseillés (Google)`;
   const labelsHint = "Séparées par des virgules, 10 au plus.";
 
@@ -356,16 +341,6 @@ function VersionFields({
           disabled={readOnly}
           onChange={(event) => onChange({ title: event.target.value })}
           {...describe("title")}
-        />
-      </Field>
-      <Field id={id("slug")} label="Lien (slug)" hint={slugHint} error={errors?.slug}>
-        <input
-          id={id("slug")}
-          className={inputClass + " font-mono"}
-          value={version.slug}
-          disabled={readOnly}
-          onChange={(event) => onChange({ slug: event.target.value, slugTouched: true })}
-          {...describe("slug", slugHint)}
         />
       </Field>
       <Field

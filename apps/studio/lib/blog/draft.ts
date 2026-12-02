@@ -1,4 +1,4 @@
-import { isBlogLocale, isBlogSite, isValidSlug } from "@vipgroup/shared";
+import { isBlogLocale, isBlogSite } from "@vipgroup/shared";
 import type { BlogLocale, BlogSite } from "@vipgroup/shared";
 
 /** The author of every row the studio writes. */
@@ -11,7 +11,6 @@ export interface BlogVersionDraft {
   updatedAt?: string;
   locale: BlogLocale;
   title: string;
-  slug: string;
   description: string;
   labels: string[];
   /** YYYY-MM-DD, the date shown on the site. */
@@ -27,7 +26,7 @@ export interface BlogPostDraft {
   versions: BlogVersionDraft[];
 }
 
-export type BlogField = "title" | "slug" | "description" | "labels" | "date";
+export type BlogField = "title" | "description" | "labels" | "date";
 
 export interface BlogDraftErrors {
   /** About the whole post (or the save itself). */
@@ -62,7 +61,8 @@ const isDay = (value: string) => {
 
 /**
  * Checks a draft as received from the browser (so its shape too) and returns it trimmed, or the
- * French messages to show. A draft only needs a title and a valid slug per version.
+ * French messages to show. A draft only needs a title per version; the studio makes the slug
+ * from it when saving (editor.ts), the team never types one.
  */
 export function checkBlogDraft(
   input: unknown,
@@ -83,7 +83,7 @@ export function checkBlogDraft(
     if (typeof raw !== "object" || raw === null) return bad;
     const v = raw as Record<string, unknown>;
     if (!isBlogLocale(v.locale) || seen.has(v.locale)) return bad;
-    const fields = [v.title, v.slug, v.description, v.date, v.content];
+    const fields = [v.title, v.description, v.date, v.content];
     if (!fields.every(isString) || !Array.isArray(v.labels) || !v.labels.every(isString)) {
       return bad;
     }
@@ -99,7 +99,6 @@ export function checkBlogDraft(
       updatedAt: v.updatedAt as string | undefined,
       locale: v.locale,
       title: (v.title as string).trim(),
-      slug: (v.slug as string).trim(),
       description: (v.description as string).trim(),
       labels: (v.labels as string[]).map((label) => label.trim()).filter(Boolean),
       date: (v.date as string).trim(),
@@ -111,9 +110,6 @@ export function checkBlogDraft(
     if (!version.title) e.title = "Le titre est obligatoire.";
     else if (version.title.length > BLOG_LIMITS.title) {
       e.title = `Le titre dépasse ${BLOG_LIMITS.title} caractères.`;
-    }
-    if (!isValidSlug(version.slug)) {
-      e.slug = "Lien invalide : lettres minuscules sans accents, chiffres et tirets (120 au plus).";
     }
     if (version.description.length > BLOG_LIMITS.description) {
       e.description = `La description dépasse ${BLOG_LIMITS.description} caractères.`;

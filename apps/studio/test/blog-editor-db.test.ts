@@ -18,7 +18,6 @@ const ids = () => `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
 const fr = (changes: Partial<BlogVersionDraft> = {}): BlogVersionDraft => ({
   locale: "fr",
   title: "Guide du visa",
-  slug: "guide-du-visa",
   description: "Tout savoir.",
   labels: ["Schengen"],
   date: "2026-12-02",
@@ -26,7 +25,7 @@ const fr = (changes: Partial<BlogVersionDraft> = {}): BlogVersionDraft => ({
   ...changes,
 });
 const en = (changes: Partial<BlogVersionDraft> = {}): BlogVersionDraft =>
-  fr({ locale: "en", title: "Visa guide", slug: "visa-guide", ...changes });
+  fr({ locale: "en", title: "Visa guide", ...changes });
 
 /** vipvisa.tn's n8n post, as B2's API writes it. */
 async function n8nPost(slug: string, status = "published"): Promise<string> {
@@ -128,7 +127,7 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
     const groupId = await n8nPost("from-n8n");
     const result = await saveBlogPostDraft(
       pool,
-      { groupId, site: "goexperience", versions: [fr({ slug: "depuis-n8n" })] },
+      { groupId, site: "goexperience", versions: [fr()] },
       ids,
     );
     expect(result).toMatchObject({ ok: true, groupId });
@@ -145,7 +144,7 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
     const result = await saveBlogPostDraft(pool, {
       groupId,
       site: "vipvisa",
-      versions: [en({ id: online.id, updatedAt: online.updatedAt, slug: "online" })],
+      versions: [en({ id: online.id, updatedAt: online.updatedAt })],
     });
     expect(!result.ok && result.errors.form).toMatch(/version anglaise est en ligne/);
     expect((await load(groupId)).versions[0]!.title).toBe("From n8n");
@@ -161,7 +160,6 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
         en({
           id: draft.id,
           updatedAt: draft.updatedAt,
-          slug: "n8n-draft",
           content: "<p>One.</p><p>Two.</p>",
         }),
       ],
@@ -174,22 +172,72 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
     });
   });
 
-  it("says which slug another post of the same site already uses", async () => {
-    await n8nPost("visa-guide");
-    const clash = await saveBlogPostDraft(pool, {
+  it("makes each slug from the title, numbered when the site already uses it", async () => {
+    await n8nPost("visa-guide"); // vipvisa, English
+    const result = await saveBlogPostDraft(pool, { site: "vipvisa", versions: [fr(), en()] });
+    if (!result.ok) throw new Error("not saved");
+    const slugs = (await load(result.groupId)).versions.map((v) => [v.locale, v.slug]);
+    expect(slugs).toEqual([
+      ["fr", "guide-du-visa"],
+      ["en", "visa-guide-2"],
+    ]);
+    // Free on another site; a third one here gets -3.
+    const other = await saveBlogPostDraft(pool, { site: "goexperience", versions: [en()] });
+    const third = await saveBlogPostDraft(pool, { site: "vipvisa", versions: [en()] });
+    if (!other.ok || !third.ok) throw new Error("not saved");
+    expect((await load(other.groupId)).versions[0]!.slug).toBe("visa-guide");
+    expect((await load(third.groupId)).versions[0]!.slug).toBe("visa-guide-3");
+  });
+
+  it("lets a draft's slug follow its title, and keeps its own slug on a new save", async () => {
+    const created = await saveBlogPostDraft(pool, { site: "vipvisa", versions: [fr()] });
+    if (!created.ok) throw new Error("not saved");
+    const saveTitle = async (title: string) => {
+      const current = (await load(created.groupId)).versions[0]!;
+      await saveBlogPostDraft(pool, {
+        groupId: created.groupId,
+        site: "vipvisa",
+        versions: [fr({ id: current.id, updatedAt: current.updatedAt, title })],
+      });
+      return (await load(created.groupId)).versions[0]!.slug;
+    };
+    expect(await saveTitle("Guide du visa")).toBe("guide-du-visa"); // not -2: it is its own
+    expect(await saveTitle("Visa Schengen : été 2027")).toBe("visa-schengen-ete-2027");
+  });
+
+  it("numbers after a title's own number, and makes a slug of any title", async () => {
+    await saveBlogPostDraft(pool, { site: "vipvisa", versions: [fr({ title: "Visa 2027" })] });
+    const again = await saveBlogPostDraft(pool, {
       site: "vipvisa",
-      versions: [fr({ slug: "visa-guide" }), en()],
+      versions: [fr({ title: "Visa 2027" })],
     });
-    expect(clash).toEqual({
-      ok: false,
-      errors: {
-        versions: { en: { slug: "Ce lien est déjà pris par un autre article de ce site." } },
-      },
+    const symbols = await saveBlogPostDraft(pool, {
+      site: "vipvisa",
+      versions: [fr({ title: "!!!" })],
     });
-    // The same slugs on another site are free.
-    expect((await saveBlogPostDraft(pool, { site: "goexperience", versions: [en()] })).ok).toBe(
-      true,
+    const long = await saveBlogPostDraft(pool, {
+      site: "vipvisa",
+      versions: [fr({ title: "Très long titre ".repeat(20) })],
+    });
+    if (!again.ok || !symbols.ok || !long.ok) throw new Error("not saved");
+    expect((await load(again.groupId)).versions[0]!.slug).toBe("visa-2027-2");
+    expect((await load(symbols.groupId)).versions[0]!.slug).toBe("article");
+    const longSlug = (await load(long.groupId)).versions[0]!.slug;
+    expect(longSlug.length).toBeLessThanOrEqual(110);
+    expect(longSlug).toMatch(/^tres-long-titre-.*[a-z0-9]$/);
+  });
+
+  it("gives two posts saved at the same moment different slugs", async () => {
+    const results = await Promise.all(
+      [1, 2, 3].map(() => saveBlogPostDraft(pool, { site: "vipvisa", versions: [en()] })),
     );
+    const slugs = await Promise.all(
+      results.map(async (result) => {
+        if (!result.ok) throw new Error("not saved");
+        return (await load(result.groupId)).versions[0]!.slug;
+      }),
+    );
+    expect(slugs.sort()).toEqual(["visa-guide", "visa-guide-2", "visa-guide-3"]);
   });
 
   it("reports a post that no longer exists, and finds nothing for a bad id", async () => {
