@@ -269,7 +269,16 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   Neon table (see "Blog database"), one line per post with its site, source (n8n or Studio), date
   and the status of each language version ("FR · Brouillon", "EN · En ligne"). Filters by site,
   status (a post with a draft version shows under Brouillon) and source; 50 posts per page, the
-  most recently changed first. Read only for now: editing comes next.
+  most recently changed first. Click a title to open the post; **Nouvel article** starts one (on
+  the site of the current filter).
+- **Post page** (`/blogs/<id>`, `/blogs/new`): the site (chosen once, for a new post), then one tab
+  per language, **Français** and **Anglais**, each with its title, slug (made from the title until
+  typed by hand), description, labels, date and content in a Word-like editor (bold, italic,
+  underline, section titles, lists, quote, link). **Ajouter la version …** adds a missing language.
+  **Enregistrer le brouillon** saves the editable versions together as drafts, author "VIP Group";
+  the HTML is cleaned first. A version online on its site is shown read-only for now. n8n's
+  plain-text drafts open as paragraphs and are saved as HTML. Leaving with unsaved changes asks
+  first; a version changed elsewhere since it was opened is not overwritten (reload the page).
 
 Books converted with `pnpm convert` appear in "Général" the next time the studio starts. A
 conversion cut short by stopping the studio is shown as "Conversion interrompue".

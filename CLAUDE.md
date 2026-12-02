@@ -55,6 +55,11 @@ Decisions taken for Module 1:
 - **Content:** `content_format` is `text` (paragraphs separated by blank lines, as n8n writes today)
   or `html` (the studio's editor).
 - **Editor:** Tiptap, a Word-like editor (dependency approved, added in B4).
+- **Author:** every row the studio writes (new or edited) gets the author "VIP Group".
+- **Where it runs:** nothing goes to the office PC during Module 1: Nadhir runs the studio on his own
+  PC, and the office gets the new version once everything works.
+- **Look:** the blog pages' design is not approved yet; it is redone with Nadhir once the structure
+  and logic are finished. Until then keep the UI plain and functional.
 - **Images:** a new public R2 bucket behind a custom domain, shared by the three sites (B5).
 - **Connection:** the studio reaches Neon with `pg` (already used for the library) through
   `BLOG_DATABASE_URL`, separate from `DATABASE_URL` / `PG*`, which mean the library.
@@ -104,6 +109,25 @@ Decisions taken for Module 1:
   `aria-current`, list with a coloured dot per version, pager hidden on one page and past the
   last). States: no `BLOG_DATABASE_URL`, read error, no post, no post for these filters, page
   past the end. Tests: `blog-filter`, `blog-list-ui` (jsdom), `blog-posts` (PostgreSQL).
+- Done in B4: `/blogs/new` (`?site=` preselects) and `/blogs/[groupId]`; list titles link there and
+  "Nouvel article" sits by the count. `lib/blog/draft.ts` (`BLOG_AUTHOR`, draft types,
+  `checkBlogDraft`: shape and fields from the browser, French messages; a draft needs a title and a
+  valid slug; date a real day), `lib/blog/html.ts` (`cleanBlogHtml` with sanitize-html: the
+  editor's tags only, `http(s)`/`mailto`/`tel` links, `rel="noopener noreferrer"` on new-tab
+  links, h1→h2, h4–h6→h3, trailing empty paragraphs dropped; `textToHtml` for n8n's text;
+  `readTime` 200 words a minute, "min de lecture" / "min read"), `lib/blog/editor.ts`
+  (`getBlogPostGroup`; `saveBlogPostDraft`: one transaction, `FOR UPDATE`, a post keeps its site,
+  published versions refused, `updated_at` must match what the editor loaded, slug clashes reported
+  per language before the key would, then UPDATE / INSERT drafts by VIP Group with
+  `content_format = 'html'`; returns each version's id and `updated_at` so the editor saves again
+  without reloading). `app/blogs/actions.ts` (`saveBlogDraftAction` checks again). Components:
+  `blog-editor.tsx` (tabs, slug from the title until typed, `beforeunload` when unsaved, new post
+  takes its address with `history.replaceState`), `rich-text-editor.tsx` (StarterKit with h2/h3
+  and links; toolbar buttons do not take focus on mouse down; names "Titre de section" /
+  "Sous-titre de section" so they never clash with the "Titre" field), `.blog-editor-content`
+  styles in `globals.css`. Tests: `blog-html`, `blog-draft`, `blog-editor-ui` (jsdom, Tiptap
+  replaced by a textarea), `blog-editor-db` (PostgreSQL); also driven in Chromium against a local
+  copy of the table (create, format, save twice, reload, add FR to an n8n post, slug clash).
 
 ## Module 2 — Flipbooks (done)
 
@@ -401,7 +425,9 @@ All paths in the manifest are relative to the manifest's own URL. The reader res
 ## Stack and approved dependencies
 
 - Node.js 22 LTS, pnpm 9+, TypeScript `strict`
-- **studio**: Next.js (latest stable, App Router), Tailwind CSS v4, React 19, `pg` (PostgreSQL, from S8b)
+- **studio**: Next.js (latest stable, App Router), Tailwind CSS v4, React 19, `pg` (PostgreSQL, from S8b),
+  Tiptap (`@tiptap/react`, `@tiptap/pm`, `@tiptap/core`, `@tiptap/starter-kit`, `~3.34`, from B4),
+  `sanitize-html` (from B4)
 - **converter**: `pdfjs-dist` (render + text), `@napi-rs/canvas` (Node canvas for pdfjs), `sharp` (WebP), `commander` (CLI)
 - **flipbook**: `page-flip` (StPageFlip, MIT). Built with `tsup`. Styles in one plain CSS file, every class prefixed `vgf-`, theming through CSS variables (`--vgf-*`). Do NOT use turn.js (paid licence).
 - Testing: `vitest`
