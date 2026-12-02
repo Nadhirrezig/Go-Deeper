@@ -272,11 +272,12 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   most recently changed first. Click a title to open the post; **Nouvel article** starts one (on
   the site of the current filter).
 - **Post page** (`/blogs/<id>`, `/blogs/new`): the site (chosen once, for a new post), then one tab
-  per language, **Français** and **Anglais**, each with its title, slug (made from the title until
-  typed by hand), description, labels, date and content in a Word-like editor (bold, italic,
+  per language, **Français** and **Anglais**, each with its title, description, labels, date and
+  content in a Word-like editor (bold, italic,
   underline, section titles, lists, quote, link). **Ajouter la version …** adds a missing language.
   **Enregistrer le brouillon** saves the editable versions together as drafts, author "VIP Group";
-  the HTML is cleaned first. A version online on its site is shown read-only for now. n8n's
+  the HTML is cleaned first. The post's address (slug) is made from the title, never typed: "-2",
+  "-3"… when the site already has one in that language; it follows the title until published. A version online on its site is shown read-only for now. n8n's
   plain-text drafts open as paragraphs and are saved as HTML. Leaving with unsaved changes asks
   first; a version changed elsewhere since it was opened is not overwritten (reload the page).
 

@@ -56,6 +56,12 @@ Decisions taken for Module 1:
   or `html` (the studio's editor).
 - **Editor:** Tiptap, a Word-like editor (dependency approved, added in B4).
 - **Author:** every row the studio writes (new or edited) gets the author "VIP Group".
+- **Users:** the agency's team, not developers. No technical fields or words in the UI (slug, HTML,
+  ids, status codes): the studio decides those itself.
+- **Slugs:** made by the studio from the title, never shown or typed: lowercase without accents,
+  110 characters at most, "article" when the title has no letter or digit, then "-2", "-3"… when
+  another post of the same site and language uses it. A draft's slug follows its title on every
+  save; a published version's slug never changes (B7), so shared links keep working.
 - **Where it runs:** nothing goes to the office PC during Module 1: Nadhir runs the studio on his own
   PC, and the office gets the new version once everything works.
 - **Look:** the blog pages' design is not approved yet; it is redone with Nadhir once the structure
@@ -111,23 +117,24 @@ Decisions taken for Module 1:
   past the end. Tests: `blog-filter`, `blog-list-ui` (jsdom), `blog-posts` (PostgreSQL).
 - Done in B4: `/blogs/new` (`?site=` preselects) and `/blogs/[groupId]`; list titles link there and
   "Nouvel article" sits by the count. `lib/blog/draft.ts` (`BLOG_AUTHOR`, draft types,
-  `checkBlogDraft`: shape and fields from the browser, French messages; a draft needs a title and a
-  valid slug; date a real day), `lib/blog/html.ts` (`cleanBlogHtml` with sanitize-html: the
+  `checkBlogDraft`: shape and fields from the browser, French messages; a draft needs a title; date
+  a real day; no slug comes from the browser), `lib/blog/html.ts` (`cleanBlogHtml` with sanitize-html: the
   editor's tags only, `http(s)`/`mailto`/`tel` links, `rel="noopener noreferrer"` on new-tab
   links, h1→h2, h4–h6→h3, trailing empty paragraphs dropped; `textToHtml` for n8n's text;
   `readTime` 200 words a minute, "min de lecture" / "min read"), `lib/blog/editor.ts`
   (`getBlogPostGroup`; `saveBlogPostDraft`: one transaction, `FOR UPDATE`, a post keeps its site,
-  published versions refused, `updated_at` must match what the editor loaded, slug clashes reported
-  per language before the key would, then UPDATE / INSERT drafts by VIP Group with
-  `content_format = 'html'`; returns each version's id and `updated_at` so the editor saves again
-  without reloading). `app/blogs/actions.ts` (`saveBlogDraftAction` checks again). Components:
-  `blog-editor.tsx` (tabs, slug from the title until typed, `beforeunload` when unsaved, new post
+  published versions refused, `updated_at` must match what the editor loaded, `freeSlug` makes each
+  slug from the title (numbered when taken), then UPDATE / INSERT drafts by VIP Group with
+  `content_format = 'html'`; a save that loses a race on a unique key is tried again, 3 tries in
+  all; returns each version's id and `updated_at` so the editor saves again without reloading). `app/blogs/actions.ts` (`saveBlogDraftAction` checks again). Components:
+  `blog-editor.tsx` (tabs, no slug field, `beforeunload` when unsaved, new post
   takes its address with `history.replaceState`), `rich-text-editor.tsx` (StarterKit with h2/h3
   and links; toolbar buttons do not take focus on mouse down; names "Titre de section" /
   "Sous-titre de section" so they never clash with the "Titre" field), `.blog-editor-content`
   styles in `globals.css`. Tests: `blog-html`, `blog-draft`, `blog-editor-ui` (jsdom, Tiptap
   replaced by a textarea), `blog-editor-db` (PostgreSQL); also driven in Chromium against a local
-  copy of the table (create, format, save twice, reload, add FR to an n8n post, slug clash).
+  copy of the table (create, format, save twice, reload, add FR to an n8n post, same title twice
+  on a site → "-2", no error shown).
 
 ## Module 2 — Flipbooks (done)
 
