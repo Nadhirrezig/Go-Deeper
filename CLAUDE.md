@@ -38,7 +38,9 @@ studio ──create / edit / publish──▶ blog_posts (vipvisa's Neon databas
 | B2 | vipvisa | Show only `site = 'vipvisa' AND status = 'published'`; render `html` content; its API fills the new columns. Online before any draft reaches the table |
 | B3 | Go-Deeper | Studio › Blog: list of posts, filters by site, status and source |
 | B4 | Go-Deeper | Editor (Tiptap): FR / EN tabs, SEO fields (title, description, slug, labels), save as draft |
-| B5 | Go-Deeper | Images: new public R2 bucket, cover image and images in the text |
+| B5a | vipvisa | `/api/r2` serves `blog/<uuid>.webp` from the private `vipvisa` bucket; cover image on cards, post pages and link previews |
+| ‖ | Nadhir | R2 read token on `vipvisa` + its keys in vipvisa's Vercel; the studio's token also writes `vipvisa` |
+| B5b | Go-Deeper | Images in the editor (upload, WebP ≤ 1600 px, 10 MB max) and the cover image, into the post's site bucket |
 | B6 | Go-Deeper | AI translation FR ↔ EN |
 | B7 | Go-Deeper | Publish / unpublish / delete, preview |
 | B8 | n8n | The VIP VISA workflow writes a draft to `blog_posts` instead of calling vipvisa's API; its keys move to n8n credentials |
@@ -66,7 +68,13 @@ Decisions taken for Module 1:
   PC, and the office gets the new version once everything works.
 - **Look:** the blog pages' design is not approved yet; it is redone with Nadhir once the structure
   and logic are finished. Until then keep the UI plain and functional.
-- **Images:** a new public R2 bucket behind a custom domain, shared by the three sites (B5).
+- **Images (B5, "option B"):** no public bucket and no DNS change (vipvisa.tn's name servers stay
+  where they are). Each post's images go to the private bucket of its own site, under `blog/`:
+  `vipvisa`, `goexperience`, `vipdestinations`, as `blog/<uuid>.webp`. Posts refer to them with the
+  relative address `/api/r2/blog/<uuid>.webp` (in the HTML and in `cover_image`): each site
+  serves it from its own bucket through its own `/api/r2` route, as for the flipbooks, so content
+  never names a domain. vipdestinations' route already serves any image key; goexperience's needs
+  `blog/` added (B9). The studio uploads WebP, at most 1600 px wide, from files of 10 MB at most.
 - **Connection:** the studio reaches Neon with `pg` (already used for the library) through
   `BLOG_DATABASE_URL`, separate from `DATABASE_URL` / `PG*`, which mean the library.
 - **Migrations:** numbered, recorded in `blog_schema_migrations`, run by hand with
@@ -135,6 +143,17 @@ Decisions taken for Module 1:
   replaced by a textarea), `blog-editor-db` (PostgreSQL); also driven in Chromium against a local
   copy of the table (create, format, save twice, reload, add FR to an n8n post, same title twice
   on a site → "-2", no error shown).
+- Done in B5a (vipvisa): `src/lib/r2.ts` (goexperience's SigV4 presigner, bucket `R2_BUCKET`
+  default `vipvisa`), `src/lib/blog-images.ts` (`isBlogImageKey`: `blog/<lowercase uuid>.webp`
+  only; headers: `image/webp`, a year `immutable` in browsers, `Vercel-CDN-Cache-Control` one day;
+  `absoluteImageUrl` for link previews), `src/app/api/r2/[...key]/route.ts` (404 for any other key
+  without asking R2; 500 when the keys are missing; 502 when R2 refuses; 3 tries on R2 5xx).
+  `coverImage` read from `cover_image`: shown on the card (16:9, decorative `alt=""`), at the top
+  of the post, in `og:image` / `twitter:image` (`summary_large_image`) and the Article JSON-LD.
+  vitest 5.1.0 added (dev, `pnpm test`), installed with pnpm's `minimum-release-age` of 14 days
+  (vite 8.3.8, not the release of the day). vipvisa deploys with pnpm: its `package-lock.json` is
+  stale (already missing `@neondatabase/serverless`). Tested locally: vipvisa built and run on a
+  local copy of the table with a stand-in R2 (presigned GETs answered from memory).
 
 ## Module 2 — Flipbooks (done)
 
