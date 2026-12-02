@@ -35,7 +35,16 @@ export interface BlogDraftErrors {
   versions?: Partial<Record<BlogLocale, Partial<Record<BlogField, string>>>>;
 }
 
-export type SaveBlogResult = { ok: true; groupId: string } | { ok: false; errors: BlogDraftErrors };
+/** A saved version's row, so the editor can save it again without reloading. */
+export interface SavedBlogVersion {
+  locale: BlogLocale;
+  id: string;
+  updatedAt: string;
+}
+
+export type SaveBlogResult =
+  | { ok: true; groupId: string; versions: SavedBlogVersion[] }
+  | { ok: false; errors: BlogDraftErrors };
 
 export const BLOG_LIMITS = { title: 200, description: 500, labels: 10, label: 50 } as const;
 

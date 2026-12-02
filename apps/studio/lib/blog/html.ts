@@ -49,7 +49,10 @@ const CLEAN: sanitizeHtml.IOptions = {
 };
 
 export function cleanBlogHtml(html: string): string {
-  return sanitizeHtml(html, CLEAN).trim();
+  // The editor always keeps an empty paragraph at the end (to type after a list or a heading).
+  return sanitizeHtml(html, CLEAN)
+    .trim()
+    .replace(/(?:<p>\s*(?:<br \/>)?\s*<\/p>)+$/, "");
 }
 
 const escapeHtml = (text: string) =>

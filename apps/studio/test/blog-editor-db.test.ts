@@ -99,19 +99,20 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
     const loaded = (await load(created.groupId)).versions[0]!;
     const edit = fr({ id: loaded.id, updatedAt: loaded.updatedAt, title: "Nouveau titre" });
 
-    expect(
-      await saveBlogPostDraft(pool, {
-        groupId: created.groupId,
-        site: "vipvisa",
-        versions: [edit],
-      }),
-    ).toEqual({
-      ok: true,
+    const result = await saveBlogPostDraft(pool, {
       groupId: created.groupId,
+      site: "vipvisa",
+      versions: [edit],
     });
     const saved = (await load(created.groupId)).versions[0]!;
     expect(saved.title).toBe("Nouveau titre");
     expect(saved.updatedAt > loaded.updatedAt).toBe(true);
+    // What the editor needs to save again without reloading.
+    expect(result).toEqual({
+      ok: true,
+      groupId: created.groupId,
+      versions: [{ locale: "fr", id: loaded.id, updatedAt: saved.updatedAt }],
+    });
 
     // The same edit again carries the old updatedAt: someone saved in between.
     const again = await saveBlogPostDraft(pool, {
@@ -130,7 +131,7 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
       { groupId, site: "goexperience", versions: [fr({ slug: "depuis-n8n" })] },
       ids,
     );
-    expect(result).toEqual({ ok: true, groupId });
+    expect(result).toMatchObject({ ok: true, groupId });
     const group = await load(groupId);
     expect(group.versions.map((v) => [v.locale, v.site, v.status, v.source])).toEqual([
       ["fr", "vipvisa", "draft", "studio"],

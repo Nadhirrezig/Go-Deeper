@@ -4,11 +4,11 @@ import { cleanBlogHtml, readTime, textToHtml } from "../lib/blog/html";
 describe("cleanBlogHtml", () => {
   it("keeps what the editor makes", () => {
     const html =
-      '<h2>Docs</h2><p>A <strong>b</strong> <em>c</em> <u>d</u> <s>e</s> <code>f</code></p>' +
+      "<h2>Docs</h2><p>A <strong>b</strong> <em>c</em> <u>d</u> <s>e</s> <code>f</code></p>" +
       "<ul><li>one</li></ul><ol><li>two</li></ol><blockquote><p>q</p></blockquote><hr>" +
       '<p><a href="https://vipvisa.tn">link</a></p>';
     expect(cleanBlogHtml(html)).toBe(
-      '<h2>Docs</h2><p>A <strong>b</strong> <em>c</em> <u>d</u> <s>e</s> <code>f</code></p>' +
+      "<h2>Docs</h2><p>A <strong>b</strong> <em>c</em> <u>d</u> <s>e</s> <code>f</code></p>" +
         "<ul><li>one</li></ul><ol><li>two</li></ol><blockquote><p>q</p></blockquote><hr />" +
         '<p><a href="https://vipvisa.tn">link</a></p>',
     );
@@ -28,10 +28,17 @@ describe("cleanBlogHtml", () => {
     );
   });
 
+  it("drops the editor's empty paragraphs at the end only", () => {
+    expect(cleanBlogHtml("<p>a</p><p></p><p>b</p><p></p><p><br></p>")).toBe(
+      "<p>a</p><p></p><p>b</p>",
+    );
+    expect(cleanBlogHtml("<p></p>")).toBe("");
+  });
+
   it("makes new-tab links safe", () => {
-    expect(
-      cleanBlogHtml('<a href="https://x.com" target="_blank" rel="nofollow">x</a>'),
-    ).toBe('<a href="https://x.com" target="_blank" rel="noopener noreferrer">x</a>');
+    expect(cleanBlogHtml('<a href="https://x.com" target="_blank" rel="nofollow">x</a>')).toBe(
+      '<a href="https://x.com" target="_blank" rel="noopener noreferrer">x</a>',
+    );
   });
 });
 

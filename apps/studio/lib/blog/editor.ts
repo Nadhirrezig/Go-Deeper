@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { BlogPost, BlogSite } from "@vipgroup/shared";
 import type { Pool } from "pg";
 import { BLOG_AUTHOR, versionName } from "./draft";
-import type { BlogDraftErrors, BlogPostDraft, SaveBlogResult } from "./draft";
+import type { BlogDraftErrors, BlogPostDraft, SaveBlogResult, SavedBlogVersion } from "./draft";
 import { cleanBlogHtml, readTime } from "./html";
 
 /** A post and all its versions (French first), as the editor opens it. */
@@ -137,6 +137,7 @@ export async function saveBlogPostDraft(
       return fail({ versions });
     }
 
+    const saved: SavedBlogVersion[] = [];
     for (const version of draft.versions) {
       const content = cleanBlogHtml(version.content);
       const values = [
@@ -149,28 +150,33 @@ export async function saveBlogPostDraft(
         readTime(content, version.locale),
       ];
       const row = existing.get(version.locale);
+      let result;
       if (row) {
-        await client.query(
+        result = await client.query<{ id: string; updated_at: Date }>(
           `UPDATE blog_posts
               SET slug = $2, title = $3, description = $4, labels = $5::jsonb, content = $6,
                   content_format = 'html', date = $7, read_time = $8, author = $9,
                   updated_at = now()
-            WHERE id = $1`,
+            WHERE id = $1
+        RETURNING id, updated_at`,
           [row.id, ...values, BLOG_AUTHOR],
         );
       } else {
-        await client.query(
+        result = await client.query<{ id: string; updated_at: Date }>(
           `INSERT INTO blog_posts (slug, title, description, labels, content, date, read_time,
                                    author, id, group_id, site, locale, status, source,
                                    content_format)
            VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11, $12, 'draft', 'studio',
-                   'html')`,
+                   'html')
+           RETURNING id, updated_at`,
           [...values, BLOG_AUTHOR, newId(), groupId, site, version.locale],
         );
       }
+      const { id, updated_at } = result.rows[0]!;
+      saved.push({ locale: version.locale, id, updatedAt: updated_at.toISOString() });
     }
     await client.query("COMMIT");
-    return { ok: true, groupId };
+    return { ok: true, groupId, versions: saved };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
     // Two saves at once with the same slug: the key catches what the check above could not.
