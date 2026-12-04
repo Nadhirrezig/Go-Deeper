@@ -249,6 +249,7 @@ describe("BlogEditor: translation", () => {
       labels: ["Schengen", "Guide"],
       content: "<p>Hello</p>",
       missingImages: 0,
+      unsure: [],
     },
   }));
   const french: EditorPost = {
@@ -345,6 +346,29 @@ describe("BlogEditor: translation", () => {
     expect(
       (screen.getByLabelText("Contenu de la version anglaise") as HTMLTextAreaElement).value,
     ).toBe("<p>Hello</p>");
+  });
+
+  it("says which fields to check when the AI was unsure or lost an image", async () => {
+    const user = userEvent.setup();
+    const unsure = vi.fn<Translate>(async () => ({
+      ok: true,
+      fields: {
+        title: "Visa Schengen",
+        description: "",
+        labels: [],
+        content: "<p>Hello</p>",
+        missingImages: 1,
+        unsure: ["title", "labels"],
+      },
+    }));
+    render(<BlogEditor post={french} save={okSave()} translate={unsure} />);
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    await user.click(screen.getByRole("button", { name: "Traduire depuis la version française" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Traduction prête. À vérifier : le titre, les étiquettes (peut-être pas dans la bonne langue) ; 1 image(s) n’ont pas suivi, ajoutez-les. Relisez, puis enregistrez.",
+      ),
+    );
   });
 
   it("shows why a translation failed, and changes nothing", async () => {

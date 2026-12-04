@@ -12,7 +12,7 @@ import {
 } from "../../lib/blog/draft";
 import { BLOG_SOURCE_LABELS } from "../../lib/blog/filter";
 import { BLOG_IMAGE_TYPES, hasStudioImage } from "../../lib/blog/images";
-import type { TranslateActionResult } from "../../lib/blog/translate";
+import type { TranslateActionResult, TranslateField } from "../../lib/blog/translate";
 import { buttonClass, inputClass } from "../ui/button";
 import { RichTextEditor } from "./rich-text-editor";
 import { uploadImageRequest, type UploadImage } from "./upload-image";
@@ -49,6 +49,28 @@ interface FormVersion extends Omit<EditorVersion, "labels"> {
 
 const LOCALES: BlogLocale[] = ["fr", "en"];
 const LOCALE_NAMES: Record<BlogLocale, string> = { fr: "Français", en: "Anglais" };
+
+const FIELD_NAMES: Record<TranslateField, string> = {
+  title: "le titre",
+  description: "la description",
+  labels: "les étiquettes",
+  content: "le texte",
+};
+
+/** What to tell the team once a translation is in: what to check, if anything. */
+function translationNotice(missingImages: number, unsure: TranslateField[]): string {
+  const checks = [
+    ...(unsure.length
+      ? [
+          `${unsure.map((field) => FIELD_NAMES[field]).join(", ")} (peut-être pas dans la bonne langue)`,
+        ]
+      : []),
+    ...(missingImages > 0 ? [`${missingImages} image(s) n’ont pas suivi, ajoutez-les`] : []),
+  ];
+  return checks.length
+    ? `Traduction prête. À vérifier : ${checks.join(" ; ")}. Relisez, puis enregistrez.`
+    : "Traduction prête : relisez-la, puis enregistrez.";
+}
 
 /** Today in the PC's time zone, YYYY-MM-DD. */
 const today = () => new Date().toLocaleDateString("sv-SE");
@@ -250,7 +272,7 @@ export function BlogEditor({
         setTranslateError(result.error);
         return;
       }
-      const { title, description, labels, content, missingImages } = result.fields;
+      const { title, description, labels, content, missingImages, unsure } = result.fields;
       setVersions((previous) => {
         const base = previous[target] ?? emptyVersion(target, source.date);
         return {
@@ -267,11 +289,7 @@ export function BlogEditor({
       });
       setTab(target);
       setDirty(true);
-      setNotice(
-        missingImages > 0
-          ? `Traduction prête, mais ${missingImages} image(s) n’ont pas suivi : ajoutez-les, relisez, puis enregistrez.`
-          : "Traduction prête : relisez-la, puis enregistrez.",
-      );
+      setNotice(translationNotice(missingImages, unsure));
     } finally {
       setTranslating(null);
     }
