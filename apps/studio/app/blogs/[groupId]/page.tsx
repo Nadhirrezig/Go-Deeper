@@ -6,7 +6,8 @@ import { getBlogPool } from "../../../lib/blog/db";
 import { getBlogPostGroup, type BlogPostGroup } from "../../../lib/blog/editor";
 import { textToHtml } from "../../../lib/blog/html";
 import { coverToStudio, toStudioImages } from "../../../lib/blog/images";
-import { saveBlogDraftAction } from "../actions";
+import { saveBlogDraftAction, translateBlogVersionAction } from "../actions";
+import { translateConfigFromEnv } from "../../../lib/blog/translate";
 
 export const dynamic = "force-dynamic";
 
@@ -82,7 +83,11 @@ export default async function BlogPostPage(props: { params: Promise<{ groupId: s
       ) : error || !group ? (
         <Notice>Impossible de lire l’article : {error}</Notice>
       ) : (
-        <BlogEditor post={toEditorPost(group)} save={saveBlogDraftAction} />
+        <BlogEditor
+          post={toEditorPost(group)}
+          save={saveBlogDraftAction}
+          translate={translateConfigFromEnv() ? translateBlogVersionAction : undefined}
+        />
       )}
     </main>
   );

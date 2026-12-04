@@ -3,7 +3,8 @@ import { BlogEditor } from "../../../components/blog/blog-editor";
 import { BlogDatabaseMissing } from "../../../components/blog/notice";
 import { Breadcrumb } from "../../../components/ui/breadcrumb";
 import { getBlogPool } from "../../../lib/blog/db";
-import { saveBlogDraftAction } from "../actions";
+import { saveBlogDraftAction, translateBlogVersionAction } from "../actions";
+import { translateConfigFromEnv } from "../../../lib/blog/translate";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Nouvel article — VipGroup Studio" };
@@ -26,6 +27,7 @@ export default async function NewBlogPostPage(props: {
         <BlogEditor
           post={{ site: isBlogSite(site) ? site : "vipvisa", versions: {} }}
           save={saveBlogDraftAction}
+          translate={translateConfigFromEnv() ? translateBlogVersionAction : undefined}
         />
       ) : (
         <BlogDatabaseMissing />

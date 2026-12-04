@@ -238,3 +238,149 @@ describe("BlogEditor: images", () => {
     expect(screen.getByText(/Le site ne peut plus changer/)).toBeTruthy();
   });
 });
+
+describe("BlogEditor: translation", () => {
+  type Translate = NonNullable<Parameters<typeof BlogEditor>[0]["translate"]>;
+  const translated = vi.fn<Translate>(async () => ({
+    ok: true,
+    fields: {
+      title: "Visa guide",
+      description: "All you need.",
+      labels: ["Schengen", "Guide"],
+      content: "<p>Hello</p>",
+      missingImages: 0,
+    },
+  }));
+  const french: EditorPost = {
+    groupId: "g-9",
+    site: "vipvisa",
+    versions: {
+      fr: {
+        id: "row-fr",
+        updatedAt: "2026-12-03T09:00:00.000Z",
+        locale: "fr",
+        published: false,
+        title: "Guide du visa",
+        description: "Tout savoir.",
+        labels: ["Schengen", "Guide"],
+        date: "2026-12-03",
+        content: "<p>Bonjour</p>",
+      },
+    },
+  };
+
+  it("fills the missing version with the translation, for the team to reread and save", async () => {
+    const user = userEvent.setup();
+    const save = okSave("g-9");
+    render(<BlogEditor post={french} save={save} translate={translated} />);
+
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    await user.click(screen.getByRole("button", { name: "Traduire depuis la version française" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Traduction prête : relisez-la, puis enregistrez.",
+      ),
+    );
+    expect(translated).toHaveBeenCalledWith({
+      site: "vipvisa",
+      from: "fr",
+      to: "en",
+      title: "Guide du visa",
+      description: "Tout savoir.",
+      labels: ["Schengen", "Guide"],
+      content: "<p>Bonjour</p>",
+    });
+    expect((screen.getByLabelText("Titre") as HTMLInputElement).value).toBe("Visa guide");
+    expect((screen.getByLabelText("Étiquettes") as HTMLInputElement).value).toBe("Schengen, Guide");
+    expect((screen.getByLabelText("Date affichée") as HTMLInputElement).value).toBe("2026-12-03");
+    expect(
+      (screen.getByLabelText("Contenu de la version anglaise") as HTMLTextAreaElement).value,
+    ).toBe("<p>Hello</p>");
+    expect(save).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(
+      (save.mock.calls[0]![0] as { versions: { locale: string }[] }).versions.map((v) => v.locale),
+    ).toEqual(["fr", "en"]);
+  });
+
+  it("asks before replacing an existing version, and keeps it when the answer is no", async () => {
+    const user = userEvent.setup();
+    const withEnglish: EditorPost = {
+      ...french,
+      versions: {
+        ...french.versions,
+        en: {
+          ...french.versions.fr!,
+          id: "row-en",
+          locale: "en",
+          title: "Old title",
+          content: "<p>Old</p>",
+        },
+      },
+    };
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    render(<BlogEditor post={withEnglish} save={okSave()} translate={translated} />);
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+
+    await user.click(
+      screen.getByRole("button", { name: "Retraduire depuis la version française" }),
+    );
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(translated).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Titre") as HTMLInputElement).value).toBe("Old title");
+
+    await user.click(
+      screen.getByRole("button", { name: "Retraduire depuis la version française" }),
+    );
+    await waitFor(() =>
+      expect((screen.getByLabelText("Titre") as HTMLInputElement).value).toBe("Visa guide"),
+    );
+    // The text editor starts afresh with the new content.
+    expect(
+      (screen.getByLabelText("Contenu de la version anglaise") as HTMLTextAreaElement).value,
+    ).toBe("<p>Hello</p>");
+  });
+
+  it("shows why a translation failed, and changes nothing", async () => {
+    const user = userEvent.setup();
+    const failing = vi.fn<Translate>(async () => ({
+      ok: false,
+      error: "Le service de traduction refuse la clé du studio.",
+    }));
+    render(<BlogEditor post={french} save={okSave()} translate={failing} />);
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    await user.click(screen.getByRole("button", { name: "Traduire depuis la version française" }));
+
+    expect(
+      await screen.findByText("Le service de traduction refuse la clé du studio."),
+    ).toBeTruthy();
+    expect(screen.getByText(/Pas encore de la version anglaise/)).toBeTruthy();
+  });
+
+  it("offers translation only when set up, from a version with a title, into one not online", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<BlogEditor post={french} save={okSave()} />);
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    expect(screen.queryByRole("button", { name: /Traduire/ })).toBeNull();
+    unmount();
+
+    // An n8n post online in English: the French version can be translated from it, not the reverse.
+    const online: EditorPost = {
+      groupId: "g-7",
+      site: "vipvisa",
+      versions: { en: { ...french.versions.fr!, id: "row-en", locale: "en", published: true } },
+    };
+    render(<BlogEditor post={online} save={okSave()} translate={translated} />);
+    expect(screen.queryByRole("button", { name: /Retraduire/ })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: /Français/ }));
+    expect(
+      screen.getByRole("button", { name: "Traduire depuis la version anglaise" }),
+    ).toBeTruthy();
+  });
+});
