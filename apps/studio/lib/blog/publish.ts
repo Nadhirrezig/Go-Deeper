@@ -1,6 +1,8 @@
+import { isBlogLocale } from "@vipgroup/shared";
 import type { BlogLocale, BlogPendingChanges, BlogSite } from "@vipgroup/shared";
 import type { Pool, PoolClient } from "pg";
-import { BLOG_AUTHOR, versionName, type BlogDraftErrors, type BlogField } from "./draft";
+import { BLOG_AUTHOR, versionName } from "./draft";
+import type { BlogDraftErrors, BlogField, BlogPostDraft } from "./draft";
 import { capitalize, liveHtml, POST_COLUMNS, type PostRow } from "./editor";
 import { plainText } from "./html";
 
@@ -39,6 +41,38 @@ export function publishProblems(fields: {
   if (!plainText(fields.content))
     problems.content = "Ajoutez le texte de l’article avant de publier.";
   return problems;
+}
+
+/**
+ * The problems of the versions chosen in a draft about to be saved and published, or null when
+ * they can go online (checked before saving, so a refused publication saves nothing).
+ */
+export function draftPublishProblems(
+  draft: BlogPostDraft,
+  locales: BlogLocale[],
+): BlogDraftErrors | null {
+  const versions: NonNullable<BlogDraftErrors["versions"]> = {};
+  for (const locale of locales) {
+    const version = draft.versions.find((candidate) => candidate.locale === locale);
+    if (!version) return { form: `${Name(locale)} n’existe pas : rechargez la page.` };
+    const problems = publishProblems(version);
+    if (Object.keys(problems).length) versions[locale] = problems;
+  }
+  return Object.keys(versions).length ? { versions } : null;
+}
+
+/** A version reference as sent by the browser, or null. */
+export function readVersionRef(value: unknown): VersionRef | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { locale, id, updatedAt } = value as Record<string, unknown>;
+  if (!isBlogLocale(locale) || typeof id !== "string" || typeof updatedAt !== "string") return null;
+  return { locale, id, updatedAt };
+}
+
+/** One or both languages, each once, as sent by the browser, or null. */
+export function readLocales(value: unknown): BlogLocale[] | null {
+  if (!Array.isArray(value) || !value.length || !value.every(isBlogLocale)) return null;
+  return new Set(value).size === value.length ? value : null;
 }
 
 /** The post's rows, locked for this transaction, by language. */

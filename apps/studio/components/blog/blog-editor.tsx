@@ -1,7 +1,7 @@
 "use client";
 
 import { BLOG_SITE_NAMES, BLOG_SITES } from "@vipgroup/shared";
-import type { BlogLocale, BlogSite, BlogSource } from "@vipgroup/shared";
+import type { BlogLocale, BlogSite } from "@vipgroup/shared";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   checkBlogDraft,
@@ -12,39 +12,38 @@ import {
 } from "../../lib/blog/draft";
 import { BLOG_SOURCE_LABELS } from "../../lib/blog/filter";
 import { BLOG_IMAGE_TYPES, hasStudioImage } from "../../lib/blog/images";
+import type {
+  BlogEditorActions,
+  BlogEditorResult,
+  EditorPost,
+  EditorVersion,
+} from "../../lib/blog/editor-view";
 import type { TranslateActionResult, TranslateField } from "../../lib/blog/translate";
 import { buttonClass, inputClass } from "../ui/button";
+import { Modal } from "../ui/modal";
 import { RichTextEditor } from "./rich-text-editor";
 import { uploadImageRequest, type UploadImage } from "./upload-image";
 
-/** A language version as the editor opens it (content as HTML). */
-export interface EditorVersion {
-  id?: string;
-  updatedAt?: string;
-  locale: BlogLocale;
-  /** Online: shown, not editable (publishing comes later). */
-  published: boolean;
-  title: string;
-  description: string;
-  labels: string[];
-  date: string;
-  content: string;
-}
-
-export interface EditorPost {
-  groupId?: string;
-  site: BlogSite;
-  source?: BlogSource;
-  versions: Partial<Record<BlogLocale, EditorVersion>>;
-  /** The cover as the studio shows it (/blog-media/…), or null. */
-  coverImage?: string | null;
-}
+export type { EditorPost, EditorVersion } from "../../lib/blog/editor-view";
 
 interface FormVersion extends Omit<EditorVersion, "labels"> {
   /** As typed: "Schengen, Guide". */
   labels: string;
   /** Bumped when the content is replaced (a translation): the text editor starts afresh. */
   revision: number;
+  /** Changed here since it was loaded or saved. */
+  edited: boolean;
+}
+
+/** A question asked before an action that cannot be undone. */
+interface Confirmation {
+  title: string;
+  text: string;
+  /** The button that goes ahead. */
+  action: string;
+  /** The button that goes back. */
+  back?: string;
+  run: () => void;
 }
 
 const LOCALES: BlogLocale[] = ["fr", "en"];
@@ -80,6 +79,8 @@ const today = () => new Date().toLocaleDateString("sv-SE");
 const emptyVersion = (locale: BlogLocale, date: string): FormVersion => ({
   locale,
   published: false,
+  hasPending: false,
+  edited: false,
   title: "",
   description: "",
   labels: "",
@@ -92,30 +93,62 @@ function initialVersions(post: EditorPost): Partial<Record<BlogLocale, FormVersi
   const versions: Partial<Record<BlogLocale, FormVersion>> = {};
   for (const locale of LOCALES) {
     const version = post.versions[locale];
-    if (version) versions[locale] = { ...version, labels: version.labels.join(", "), revision: 0 };
+    if (version) {
+      versions[locale] = {
+        ...version,
+        labels: version.labels.join(", "),
+        revision: 0,
+        edited: false,
+      };
+    }
   }
   // A new post starts with its French version.
   if (!versions.fr && !versions.en) versions.fr = emptyVersion("fr", today());
   return versions;
 }
 
-/** A post's editor: its versions in tabs, saved together as drafts. */
+const other = (locale: BlogLocale): BlogLocale => (locale === "fr" ? "en" : "fr");
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** An online version whose saved or unsaved changes its site does not show yet. */
+const hasChanges = (version: FormVersion) => version.hasPending || version.edited;
+
+/** "la version française et la version anglaise". */
+const versionNames = (locales: BlogLocale[]) => locales.map(versionName).join(" et ");
+
+/**
+ * A post's editor: its versions in tabs, saved together. A draft is saved as it is; an online
+ * version keeps what the site shows until "Publier" (its changes are saved apart, `pending`).
+ */
 export function BlogEditor({
   post,
   save,
+  actions,
   upload = uploadImageRequest,
   translate,
+  leave = (href) => window.location.assign(href),
 }: {
   post: EditorPost;
   save: (draft: unknown) => Promise<SaveBlogResult>;
+  /** Publier, Dépublier, Annuler les modifications, Supprimer; absent, those buttons are not shown. */
+  actions?: BlogEditorActions;
   /** Sends an image to the post's site bucket (tests replace it). */
   upload?: UploadImage;
   /** AI translation of a version into the other language; absent when not set up. */
   translate?: (input: unknown) => Promise<TranslateActionResult>;
+  /** Goes to another page once the post is deleted (tests replace it). */
+  leave?: (href: string) => void;
 }) {
   const [groupId, setGroupId] = useState(post.groupId);
   const [site, setSite] = useState(post.site);
+  const [source, setSource] = useState(post.source);
   const [versions, setVersions] = useState(() => initialVersions(post));
+  /** Bumped when the post is reloaded from the server: the fields start afresh. */
+  const [generation, setGeneration] = useState(0);
+  const [acting, startActing] = useTransition();
+  const [working, setWorking] = useState<string>();
+  const [choosing, setChoosing] = useState<BlogLocale[] | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [tab, setTab] = useState<BlogLocale>(() => (initialVersions(post).fr ? "fr" : "en"));
   const [errors, setErrors] = useState<BlogDraftErrors>({});
   const [dirty, setDirty] = useState(false);
@@ -145,7 +178,21 @@ export function BlogEditor({
     setVersions((previous) => {
       const current = previous[locale];
       if (!current) return previous;
-      return { ...previous, [locale]: { ...current, ...change } };
+      return { ...previous, [locale]: { ...current, ...change, edited: true } };
+    });
+    changed();
+  }
+
+  /** The cover belongs to every version: changing it changes them all. */
+  function coverChanged(src: string | null) {
+    setCover(src);
+    setVersions((previous) => {
+      const next = { ...previous };
+      for (const locale of LOCALES) {
+        const version = next[locale];
+        if (version) next[locale] = { ...version, edited: true };
+      }
+      return next;
     });
     changed();
   }
@@ -159,8 +206,8 @@ export function BlogEditor({
     changed();
   }
 
-  const editable = LOCALES.map((locale) => versions[locale]).filter(
-    (version): version is FormVersion => Boolean(version && !version.published),
+  const all = LOCALES.map((locale) => versions[locale]).filter((version): version is FormVersion =>
+    Boolean(version),
   );
 
   /** Uploads one image to the post's site; its studio address, or null (the error is shown). */
@@ -180,10 +227,7 @@ export function BlogEditor({
   async function pickCover(file: File | undefined) {
     if (!file) return;
     const src = await uploadImage(file);
-    if (src) {
-      setCover(src);
-      changed();
-    }
+    if (src) coverChanged(src);
   }
 
   // Images go to the chosen site's bucket: once there are some, a new post's site is fixed.
@@ -197,11 +241,12 @@ export function BlogEditor({
     if (first) setTab(first);
   }
 
-  function onSave() {
-    const draft = {
+  /** The post as saved: every version (an online one's changes are kept apart by the server). */
+  function currentDraft() {
+    return {
       groupId,
       site,
-      versions: editable.map((version) => ({
+      versions: all.map((version) => ({
         id: version.id,
         updatedAt: version.updatedAt,
         locale: version.locale,
@@ -213,6 +258,10 @@ export function BlogEditor({
       })),
       coverImage: cover,
     };
+  }
+
+  function onSave() {
+    const draft = currentDraft();
     const checked = checkBlogDraft(draft);
     if (!checked.ok) return showErrors(checked.errors);
     startSaving(async () => {
@@ -223,8 +272,15 @@ export function BlogEditor({
         const next = { ...previous };
         for (const saved of result.versions) {
           const version = next[saved.locale];
-          if (version)
-            next[saved.locale] = { ...version, id: saved.id, updatedAt: saved.updatedAt };
+          if (version) {
+            next[saved.locale] = {
+              ...version,
+              id: saved.id,
+              updatedAt: saved.updatedAt,
+              hasPending: saved.pending,
+              edited: false,
+            };
+          }
         }
         return next;
       });
@@ -234,7 +290,152 @@ export function BlogEditor({
         window.history.replaceState(null, "", `/blogs/${result.groupId}`);
       }
       setDirty(false);
-      setNotice("Brouillon enregistré.");
+      setNotice(
+        result.versions.some((saved) => saved.pending)
+          ? "Enregistré. Les modifications d’une version en ligne restent invisibles sur le site jusqu’à « Publier »."
+          : result.versions.some((saved) => !versions[saved.locale]?.published)
+            ? "Brouillon enregistré."
+            : "Enregistré.",
+      );
+    });
+  }
+
+  /** The editor as the server now has the post (after Publier, Dépublier…). */
+  function reset(next: EditorPost) {
+    const fresh = initialVersions(next);
+    setGroupId(next.groupId);
+    setSite(next.site);
+    setSource(next.source);
+    setVersions(fresh);
+    setCover(next.coverImage ?? null);
+    setGeneration((value) => value + 1);
+    setErrors({});
+    setDirty(false);
+    setTab((open) => (fresh[open] ? open : fresh.fr ? "fr" : "en"));
+    if (!groupId && next.groupId) window.history.replaceState(null, "", `/blogs/${next.groupId}`);
+  }
+
+  /** Runs a server action; the editor then shows the post as it now is, and `done` or the errors. */
+  function act(label: string, run: () => Promise<BlogEditorResult>, done: string) {
+    setNotice(undefined);
+    setErrors({});
+    setWorking(label);
+    startActing(async () => {
+      try {
+        const result = await run();
+        if (result.ok && result.post === null) return leave("/blogs");
+        if (result.post) reset(result.post);
+        if (!result.ok) return showErrors(result.errors);
+        setNotice(done);
+      } finally {
+        setWorking(undefined);
+      }
+    });
+  }
+
+  /** What saving or reloading would lose, said in a confirmation. */
+  const lossWarning = () => (dirty ? " Les modifications non enregistrées seront perdues." : "");
+
+  const ref = (version: FormVersion) => ({
+    locale: version.locale,
+    id: version.id!,
+    updatedAt: version.updatedAt!,
+  });
+
+  /** Versions "Publier…" can put online: drafts, and online ones with changes. */
+  const publishable = LOCALES.filter((locale) => {
+    const version = versions[locale];
+    return version && (!version.published || hasChanges(version));
+  });
+
+  function publish(locales: BlogLocale[]) {
+    setChoosing(null);
+    const saveFirst = dirty || !groupId || all.some((version) => !version.id);
+    const draft = currentDraft();
+    if (saveFirst) {
+      const checked = checkBlogDraft(draft);
+      if (!checked.ok) return showErrors(checked.errors);
+    }
+    act(
+      "Publication…",
+      () =>
+        actions!.publish(
+          saveFirst ? { draft, locales } : { groupId, versions: all.map(ref), locales },
+        ),
+      `Publié sur ${BLOG_SITE_NAMES[site]} : ${versionNames(locales)}.`,
+    );
+  }
+
+  function confirmUnpublish(version: FormVersion) {
+    setConfirmation({
+      title: `Dépublier ${versionName(version.locale)} ?`,
+      text:
+        `Elle disparaît de ${BLOG_SITE_NAMES[site]} et redevient un brouillon, avec ses modifications. ` +
+        "Si vous la publiez à nouveau, elle retrouve la même adresse." +
+        lossWarning(),
+      action: "Dépublier",
+      run: () =>
+        act(
+          "Dépublication…",
+          () => actions!.unpublish({ groupId, version: ref(version) }),
+          `${capitalize(versionName(version.locale))} n’est plus en ligne : c’est de nouveau un brouillon.`,
+        ),
+    });
+  }
+
+  function confirmDiscard(version: FormVersion) {
+    setConfirmation({
+      title: `Annuler les modifications de ${versionName(version.locale)} ?`,
+      text:
+        "Elle reprend le texte affiché sur le site ; les modifications faites depuis sa publication sont perdues." +
+        lossWarning(),
+      action: "Revenir à la version en ligne",
+      back: "Garder les modifications",
+      run: () =>
+        act(
+          "Annulation…",
+          () => actions!.discard({ groupId, version: ref(version) }),
+          "Modifications annulées : voici la version en ligne.",
+        ),
+    });
+  }
+
+  function confirmDeleteVersion(version: FormVersion) {
+    const name = versionName(version.locale);
+    setConfirmation({
+      title: `Supprimer ${name} ?`,
+      text: version.id
+        ? `Son texte et ses images sont supprimés définitivement ; ${versionName(other(version.locale))} reste.` +
+          lossWarning()
+        : "Elle n’a pas encore été enregistrée : son texte est perdu.",
+      action: "Supprimer",
+      run: () => {
+        if (!version.id) {
+          setVersions((previous) => {
+            const next = { ...previous };
+            delete next[version.locale];
+            return next;
+          });
+          setTab(other(version.locale));
+          return;
+        }
+        act(
+          "Suppression…",
+          () => actions!.deleteVersion({ groupId, version: ref(version) }),
+          `${capitalize(name)} est supprimée.`,
+        );
+      },
+    });
+  }
+
+  function confirmDeletePost() {
+    setConfirmation({
+      title: `Supprimer « ${heading} » ?`,
+      text:
+        "L’article, toutes ses versions et ses images sont supprimés définitivement." +
+        lossWarning(),
+      action: "Supprimer l’article",
+      run: () => act("Suppression…", () => actions!.deletePost({ groupId }), ""),
     });
   }
 
@@ -286,6 +487,7 @@ export function BlogEditor({
             labels: labels.join(", "),
             content,
             revision: base.revision + 1,
+            edited: true,
           },
         };
       });
@@ -311,14 +513,18 @@ export function BlogEditor({
             ? "Envoi de l’image…"
             : translating
               ? "Traduction en cours… (jusqu’à une minute)"
-              : (notice ?? (dirty ? "Modifications non enregistrées." : ""));
+              : (working ?? notice ?? (dirty ? "Modifications non enregistrées." : ""));
   const failed = Boolean(
     errors.form || errors.versions || (imageError && !uploading) || translateError,
   );
-  const other = (locale: BlogLocale): BlogLocale => (locale === "fr" ? "en" : "fr");
   /** "Traduire depuis la version …" is offered when the other version has a title. */
   const canTranslateInto = (locale: BlogLocale) =>
-    Boolean(translate && versions[other(locale)]?.title.trim() && !versions[locale]?.published);
+    Boolean(translate && versions[other(locale)]?.title.trim());
+  const busy = saving || acting || uploading > 0 || translating !== null;
+  const online = all.some((version) => version.published);
+  const canDeleteVersion = Boolean(
+    actions && current && !current.published && versions[other(tab)],
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -327,7 +533,7 @@ export function BlogEditor({
         {groupId ? (
           <p className="text-sm text-muted-foreground">
             {BLOG_SITE_NAMES[site]}
-            {post.source && ` · ${BLOG_SOURCE_LABELS[post.source]}`}
+            {source && ` · ${BLOG_SOURCE_LABELS[source]}`}
           </p>
         ) : (
           <div className="flex max-w-md flex-col gap-1.5">
@@ -377,7 +583,7 @@ export function BlogEditor({
             type="button"
             className={buttonClass.secondary}
             aria-describedby="cover-label"
-            disabled={uploading > 0 || editable.length === 0}
+            disabled={busy}
             onClick={() => coverInput.current?.click()}
           >
             {cover ? "Changer l’image" : "Choisir une image"}
@@ -386,11 +592,8 @@ export function BlogEditor({
             <button
               type="button"
               className={buttonClass.ghost}
-              disabled={editable.length === 0}
-              onClick={() => {
-                setCover(null);
-                changed();
-              }}
+              disabled={busy}
+              onClick={() => coverChanged(null)}
             >
               Retirer la couverture
             </button>
@@ -422,7 +625,9 @@ export function BlogEditor({
           const state = !version
             ? "—"
             : version.published
-              ? "En ligne"
+              ? hasChanges(version)
+                ? "En ligne · modifié"
+                : "En ligne"
               : version.id
                 ? "Brouillon"
                 : "Nouveau";
@@ -450,6 +655,38 @@ export function BlogEditor({
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {current ? (
           <>
+            {current.published && (
+              <div className="glass mb-4 flex flex-col items-start gap-3 rounded-2xl p-4 text-sm">
+                <p>
+                  <strong className="font-semibold">En ligne sur {BLOG_SITE_NAMES[site]}.</strong>{" "}
+                  {hasChanges(current)
+                    ? "Vos modifications n’y sont pas encore visibles : « Publier… » les met en ligne."
+                    : "Vos modifications n’y seront visibles qu’une fois publiées (« Publier… »)."}
+                </p>
+                {actions && current.id && (
+                  <div className="flex flex-wrap gap-2">
+                    {hasChanges(current) && (
+                      <button
+                        type="button"
+                        className={buttonClass.secondary}
+                        disabled={busy}
+                        onClick={() => confirmDiscard(current)}
+                      >
+                        Annuler les modifications
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={buttonClass.secondary + " text-danger"}
+                      disabled={busy}
+                      onClick={() => confirmUnpublish(current)}
+                    >
+                      Dépublier
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {!versions[other(tab)] && (
               // A post in one language only: say so, and offer the other one right here.
               <div className="glass mb-4 flex flex-col items-start gap-3 rounded-2xl p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
@@ -492,7 +729,7 @@ export function BlogEditor({
               </div>
             )}
             <VersionFields
-              key={tab}
+              key={`${tab}-${generation}`}
               version={current}
               errors={errors.versions?.[tab]}
               onChange={(change) => update(tab, change)}
@@ -526,22 +763,171 @@ export function BlogEditor({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-4 border-t border-border pt-4">
-        <button
-          type="button"
-          className={buttonClass.primary}
-          onClick={onSave}
-          disabled={saving || uploading > 0 || translating !== null || editable.length === 0}
-        >
-          {saving ? "Enregistrement…" : "Enregistrer le brouillon"}
+      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+        <button type="button" className={buttonClass.secondary} onClick={onSave} disabled={busy}>
+          {saving ? "Enregistrement…" : "Enregistrer"}
         </button>
+        {actions && (
+          <button
+            type="button"
+            className={buttonClass.primary}
+            disabled={busy || publishable.length === 0}
+            onClick={() => setChoosing(publishable.includes(tab) ? [tab] : publishable.slice(0, 1))}
+          >
+            Publier…
+          </button>
+        )}
+        {groupId &&
+          current?.id &&
+          // The preview shows what is saved: with unsaved changes, save first.
+          (dirty ? (
+            <button
+              type="button"
+              className={buttonClass.ghost}
+              disabled
+              aria-describedby="editor-status"
+            >
+              Aperçu
+            </button>
+          ) : (
+            <a
+              href={`/blogs/${groupId}/apercu/${tab}`}
+              target="_blank"
+              rel="noopener"
+              className={buttonClass.ghost}
+            >
+              Aperçu
+            </a>
+          ))}
         <p
+          id="editor-status"
           role="status"
           className={"text-sm " + (failed ? "text-danger" : "text-muted-foreground")}
         >
           {status}
         </p>
       </div>
+
+      {actions && (canDeleteVersion || groupId) && (
+        <div className="flex flex-wrap items-center gap-3">
+          {canDeleteVersion && current && (
+            <button
+              type="button"
+              className={buttonClass.ghost + " text-danger"}
+              disabled={busy}
+              onClick={() => confirmDeleteVersion(current)}
+            >
+              Supprimer cette version
+            </button>
+          )}
+          {groupId && (
+            <>
+              <button
+                type="button"
+                className={buttonClass.ghost + " text-danger"}
+                disabled={busy || online}
+                aria-describedby={online ? "delete-post-note" : undefined}
+                onClick={confirmDeletePost}
+              >
+                Supprimer l’article
+              </button>
+              {online && (
+                <p id="delete-post-note" className="text-xs text-muted-foreground">
+                  Pour supprimer l’article, dépubliez d’abord ses versions en ligne.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {actions && (
+        <Modal
+          open={choosing !== null}
+          title={`Publier « ${heading} »`}
+          description={`Choisissez les versions à mettre en ligne sur ${BLOG_SITE_NAMES[site]}.`}
+          onClose={() => setChoosing(null)}
+        >
+          <form
+            className="flex flex-col gap-5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (choosing?.length) publish(LOCALES.filter((locale) => choosing.includes(locale)));
+            }}
+          >
+            <fieldset className="flex flex-col gap-2">
+              <legend className="sr-only">Versions</legend>
+              {all.map((version) => {
+                const done = !publishable.includes(version.locale);
+                return (
+                  <label
+                    key={version.locale}
+                    className={
+                      "flex items-center gap-3 rounded-2xl border border-border bg-white/60 px-4 py-3 " +
+                      (done ? "opacity-60" : "cursor-pointer hover:bg-white/80")
+                    }
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-zinc-900"
+                      checked={done || Boolean(choosing?.includes(version.locale))}
+                      disabled={done}
+                      onChange={(event) =>
+                        setChoosing((chosen) => {
+                          const rest = (chosen ?? []).filter((l) => l !== version.locale);
+                          return event.target.checked ? [...rest, version.locale] : rest;
+                        })
+                      }
+                    />
+                    <span className="flex flex-col">
+                      <span className="font-medium">{capitalize(versionName(version.locale))}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {done
+                          ? "Déjà en ligne, sans modification"
+                          : version.published
+                            ? "En ligne : ses modifications seront publiées"
+                            : "Brouillon : sera mis en ligne"}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
+            <div className="flex justify-end gap-2">
+              <button type="button" className={buttonClass.ghost} onClick={() => setChoosing(null)}>
+                Annuler
+              </button>
+              <button type="submit" className={buttonClass.primary} disabled={!choosing?.length}>
+                Publier
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      <Modal
+        open={confirmation !== null}
+        title={confirmation?.title ?? ""}
+        onClose={() => setConfirmation(null)}
+      >
+        <p className="text-sm text-muted-foreground">{confirmation?.text}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className={buttonClass.ghost} onClick={() => setConfirmation(null)}>
+            {confirmation?.back ?? "Annuler"}
+          </button>
+          <button
+            type="button"
+            className={buttonClass.danger}
+            onClick={() => {
+              const run = confirmation?.run;
+              setConfirmation(null);
+              run?.();
+            }}
+          >
+            {confirmation?.action}
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -589,7 +975,6 @@ function VersionFields({
   onChange: (change: Partial<FormVersion>) => void;
   onImage: (file: File) => Promise<string | null>;
 }) {
-  const readOnly = version.published;
   const id = (field: string) => `${version.locale}-${field}`;
   const describe = (field: BlogField, hint?: string) => ({
     "aria-invalid": errors?.[field] ? true : undefined,
@@ -600,18 +985,11 @@ function VersionFields({
 
   return (
     <div className="flex flex-col gap-4">
-      {readOnly && (
-        <p className="glass rounded-xl p-4 text-sm">
-          Cette version est en ligne : elle ne peut pas encore être modifiée ici (cela viendra avec
-          la publication).
-        </p>
-      )}
       <Field id={id("title")} label="Titre" error={errors?.title}>
         <input
           id={id("title")}
           className={inputClass}
           value={version.title}
-          disabled={readOnly}
           onChange={(event) => onChange({ title: event.target.value })}
           {...describe("title")}
         />
@@ -627,7 +1005,6 @@ function VersionFields({
           rows={3}
           className={inputClass + " h-auto py-2"}
           value={version.description}
-          disabled={readOnly}
           onChange={(event) => onChange({ description: event.target.value })}
           {...describe("description", descriptionHint)}
         />
@@ -638,7 +1015,6 @@ function VersionFields({
             id={id("labels")}
             className={inputClass}
             value={version.labels}
-            disabled={readOnly}
             onChange={(event) => onChange({ labels: event.target.value })}
             {...describe("labels", labelsHint)}
           />
@@ -649,7 +1025,6 @@ function VersionFields({
             type="date"
             className={inputClass}
             value={version.date}
-            disabled={readOnly}
             onChange={(event) => onChange({ date: event.target.value })}
             {...describe("date")}
           />
@@ -662,9 +1037,9 @@ function VersionFields({
           value={version.content}
           onChange={(content) => onChange({ content })}
           label={`Contenu de ${versionName(version.locale)}`}
-          readOnly={readOnly}
           onImage={onImage}
         />
+        {errors?.content && <p className="text-sm text-danger">{errors.content}</p>}
       </div>
     </div>
   );

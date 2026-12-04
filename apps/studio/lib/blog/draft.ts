@@ -44,6 +44,8 @@ export interface SavedBlogVersion {
   locale: BlogLocale;
   id: string;
   updatedAt: string;
+  /** An online version that now holds changes its site does not show yet. */
+  pending: boolean;
 }
 
 export type SaveBlogResult =

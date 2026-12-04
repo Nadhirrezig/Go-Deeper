@@ -192,15 +192,17 @@ async function saveOnce(
           readTime: readTime(content, version.locale),
           coverImage: setCover ? cover : (row.pending?.coverImage ?? row.cover_image),
         };
+        const pending = !sameAsLive(row, changes);
         const { rows } = await client.query<{ id: string; updated_at: Date }>(
           `UPDATE blog_posts SET pending = $2::jsonb, updated_at = now() WHERE id = $1
            RETURNING id, updated_at`,
-          [row.id, sameAsLive(row, changes) ? null : JSON.stringify(changes)],
+          [row.id, pending ? JSON.stringify(changes) : null],
         );
         saved.push({
           locale: version.locale,
           id: rows[0]!.id,
           updatedAt: rows[0]!.updated_at.toISOString(),
+          pending,
         });
         continue;
       }
@@ -241,7 +243,12 @@ async function saveOnce(
         );
       }
       const { id, updated_at } = result.rows[0]!;
-      saved.push({ locale: version.locale, id, updatedAt: updated_at.toISOString() });
+      saved.push({
+        locale: version.locale,
+        id,
+        updatedAt: updated_at.toISOString(),
+        pending: false,
+      });
     }
     await client.query("COMMIT");
     return { ok: true, groupId, versions: saved };
@@ -255,11 +262,14 @@ async function saveOnce(
 
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** True when saved changes would show exactly what is online: nothing is pending then. */
+/**
+ * True when saved changes would show exactly what is online: nothing is pending then. Title and
+ * description are compared trimmed, as the editor sends them (n8n's may end with a space).
+ */
 function sameAsLive(row: PostRow, changes: BlogPendingChanges): boolean {
   return (
-    changes.title === row.title &&
-    changes.description === row.description &&
+    changes.title === row.title.trim() &&
+    changes.description === row.description.trim() &&
     JSON.stringify(changes.labels) === JSON.stringify(row.labels ?? []) &&
     changes.content === liveHtml(row) &&
     changes.date === row.date &&

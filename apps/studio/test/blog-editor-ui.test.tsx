@@ -46,7 +46,9 @@ const okSave = (groupId = "g-1") =>
   vi.fn<Save>(async () => ({
     ok: true,
     groupId,
-    versions: [{ locale: "fr", id: "row-1", updatedAt: "2026-12-02T10:00:00.000Z" }],
+    versions: [
+      { locale: "fr", id: "row-1", updatedAt: "2026-12-02T10:00:00.000Z", pending: false },
+    ],
   }));
 
 describe("BlogEditor: a new post", () => {
@@ -65,7 +67,7 @@ describe("BlogEditor: a new post", () => {
     await user.type(screen.getByLabelText("Titre"), "Un week-end à Istanbul");
     await user.type(screen.getByLabelText("Étiquettes"), "Turquie, , Week-end");
     await user.type(screen.getByLabelText("Contenu de la version française"), "<p>Bonjour</p>");
-    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
 
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe("Brouillon enregistré."),
@@ -87,7 +89,7 @@ describe("BlogEditor: a new post", () => {
     // The site is fixed once saved; the next save sends the row it got.
     expect(screen.queryByLabelText("Site")).toBeNull();
     await user.type(screen.getByLabelText("Titre"), " (2)");
-    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save.mock.calls[1]![0]).toMatchObject({
       groupId: "g-42",
@@ -107,7 +109,7 @@ describe("BlogEditor: a new post", () => {
     }));
     render(<BlogEditor post={{ site: "vipvisa", versions: {} }} save={save} />);
 
-    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     expect(save).not.toHaveBeenCalled();
     expect(screen.getByText("Le titre est obligatoire.")).toBeTruthy();
 
@@ -116,7 +118,7 @@ describe("BlogEditor: a new post", () => {
     await user.click(screen.getByRole("button", { name: "Ajouter la version anglaise" }));
     await user.type(screen.getByLabelText("Titre"), "Guide");
     await user.click(screen.getByRole("tab", { name: /Français/ }));
-    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
 
     await waitFor(() => expect(screen.getByText("Le titre dépasse 200 caractères.")).toBeTruthy());
     expect(screen.getByRole("tab", { name: /Anglais/ }).getAttribute("aria-selected")).toBe("true");
@@ -135,6 +137,7 @@ describe("BlogEditor: an n8n post online in English", () => {
         updatedAt: "2026-12-01T19:00:00.000Z",
         locale: "en",
         published: true,
+        hasPending: false,
         title: "Visa guide",
         description: "d",
         labels: ["Tips"],
@@ -144,33 +147,48 @@ describe("BlogEditor: an n8n post online in English", () => {
     },
   };
 
-  it("shows the online version read-only and saves only the French draft", async () => {
+  it("edits the online version apart: saved, it stays hidden on the site until published", async () => {
     const user = userEvent.setup();
-    const save = okSave("g-7");
+    const save = vi.fn<Save>(async () => ({
+      ok: true,
+      groupId: "g-7",
+      versions: [
+        { locale: "fr", id: "row-fr", updatedAt: "2026-12-02T10:00:00.000Z", pending: false },
+        { locale: "en", id: "row-en", updatedAt: "2026-12-02T10:00:00.000Z", pending: true },
+      ],
+    }));
     render(<BlogEditor post={post} save={save} />);
 
     expect(screen.getByText("VIP Visa · n8n")).toBeTruthy();
     expect(
       screen.getByRole("tab", { name: "Anglais · En ligne" }).getAttribute("aria-selected"),
     ).toBe("true");
-    expect((screen.getByLabelText("Titre") as HTMLInputElement).disabled).toBe(true);
-    expect(
-      (screen.getByRole("button", { name: "Enregistrer le brouillon" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(screen.getByText("En ligne sur VIP Visa.")).toBeTruthy();
+    await user.type(screen.getByLabelText("Titre"), " 2027");
+    expect(screen.getByRole("tab", { name: "Anglais · En ligne · modifié" })).toBeTruthy();
 
     await user.click(screen.getByRole("tab", { name: /Français/ }));
     await user.click(screen.getByRole("button", { name: "Ajouter la version française" }));
     expect((screen.getByLabelText("Date affichée") as HTMLInputElement).value).toBe("2026-12-01");
     await user.type(screen.getByLabelText("Titre"), "Guide du visa");
-    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
 
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0]![0]).toMatchObject({
       groupId: "g-7",
-      versions: [{ locale: "fr", title: "Guide du visa" }],
+      versions: [
+        { locale: "fr", title: "Guide du visa" },
+        { locale: "en", id: "row-en", title: "Visa guide 2027" },
+      ],
     });
-    expect((save.mock.calls[0]![0] as { versions: unknown[] }).versions).toHaveLength(1);
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Enregistré. Les modifications d’une version en ligne restent invisibles sur le site jusqu’à « Publier ».",
+      ),
+    );
+    // Saved, but still not on the site.
+    expect(screen.getByRole("tab", { name: "Anglais · En ligne · modifié" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Français · Brouillon" })).toBeTruthy();
   });
 });
 
@@ -196,13 +214,13 @@ describe("BlogEditor: images", () => {
     expect((screen.getByLabelText("Site") as HTMLSelectElement).disabled).toBe(true);
 
     await user.type(screen.getByLabelText("Titre"), "Avec couverture");
-    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0]![0]).toMatchObject({ coverImage: `/blog-media/vipvisa/${ID}.webp` });
 
     await user.click(screen.getByRole("button", { name: "Retirer la couverture" }));
     expect(screen.queryByAltText("Couverture actuelle")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save.mock.calls[1]![0]).toMatchObject({ coverImage: null });
   });
@@ -261,6 +279,7 @@ describe("BlogEditor: translation", () => {
         updatedAt: "2026-12-03T09:00:00.000Z",
         locale: "fr",
         published: false,
+        hasPending: false,
         title: "Guide du visa",
         description: "Tout savoir.",
         labels: ["Schengen", "Guide"],
@@ -300,7 +319,7 @@ describe("BlogEditor: translation", () => {
     ).toBe("<p>Hello</p>");
     expect(save).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(
       (save.mock.calls[0]![0] as { versions: { locale: string }[] }).versions.map((v) => v.locale),
@@ -418,14 +437,15 @@ describe("BlogEditor: translation", () => {
     expect(screen.getByText(/Pas encore de la version anglaise/)).toBeTruthy();
   });
 
-  it("offers translation only when set up, from a version with a title, into one not online", async () => {
+  it("offers translation only when set up and from a version with a title", async () => {
     const user = userEvent.setup();
     const { unmount } = render(<BlogEditor post={french} save={okSave()} />);
     await user.click(screen.getByRole("tab", { name: /Anglais/ }));
     expect(screen.queryByRole("button", { name: /Traduire/ })).toBeNull();
     unmount();
 
-    // An n8n post online in English: the French version can be translated from it, not the reverse.
+    // An n8n post online in English: the French version can be translated from it, and once the
+    // French one has a title, the online one can be translated again (published with « Publier »).
     const online: EditorPost = {
       groupId: "g-7",
       site: "vipvisa",
@@ -436,6 +456,12 @@ describe("BlogEditor: translation", () => {
     await user.click(screen.getByRole("tab", { name: /Français/ }));
     expect(
       screen.getByRole("button", { name: "Traduire depuis la version anglaise" }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Ajouter la version française" }));
+    await user.type(screen.getByLabelText("Titre"), "Guide");
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    expect(
+      screen.getByRole("button", { name: "Retraduire depuis la version française" }),
     ).toBeTruthy();
   });
 });

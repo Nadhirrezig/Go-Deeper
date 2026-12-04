@@ -110,7 +110,7 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
     expect(result).toEqual({
       ok: true,
       groupId: created.groupId,
-      versions: [{ locale: "fr", id: loaded.id, updatedAt: saved.updatedAt }],
+      versions: [{ locale: "fr", id: loaded.id, updatedAt: saved.updatedAt, pending: false }],
     });
 
     // The same edit again carries the old updatedAt: someone saved in between.

@@ -4,6 +4,7 @@ import { BlogDatabaseMissing } from "../../../components/blog/notice";
 import { Breadcrumb } from "../../../components/ui/breadcrumb";
 import { getBlogPool } from "../../../lib/blog/db";
 import { saveBlogDraftAction, translateBlogVersionAction } from "../actions";
+import { blogEditorActions } from "../editor-actions";
 import { translateConfigFromEnv } from "../../../lib/blog/translate";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export default async function NewBlogPostPage(props: {
         <BlogEditor
           post={{ site: isBlogSite(site) ? site : "vipvisa", versions: {} }}
           save={saveBlogDraftAction}
+          actions={blogEditorActions}
           translate={translateConfigFromEnv() ? translateBlogVersionAction : undefined}
         />
       ) : (

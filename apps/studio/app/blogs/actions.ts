@@ -1,8 +1,23 @@
 "use server";
 
+import type { Pool } from "pg";
 import { getBlogPool } from "../../lib/blog/db";
 import { checkBlogDraft, type SaveBlogResult } from "../../lib/blog/draft";
-import { saveBlogPostDraft } from "../../lib/blog/editor";
+import { getBlogPostGroup, saveBlogPostDraft } from "../../lib/blog/editor";
+import { toEditorPost, type BlogEditorResult, type EditorPost } from "../../lib/blog/editor-view";
+import { removeBlogImages } from "../../lib/blog/image-upload";
+import {
+  deleteBlogPost,
+  deleteBlogVersion,
+  discardBlogChanges,
+  draftPublishProblems,
+  publishBlogVersions,
+  readLocales,
+  readVersionRef,
+  unpublishBlogVersion,
+  type BlogActionResult,
+  type VersionRef,
+} from "../../lib/blog/publish";
 import {
   BlogTranslateError,
   readTranslateInput,
@@ -15,16 +30,20 @@ import {
  * "Enregistrer le brouillon": checks the draft again (it comes from the browser), then saves it.
  * Problems come back as French messages, not exceptions.
  */
+const NO_DATABASE = {
+  ok: false as const,
+  errors: { form: "BLOG_DATABASE_URL n’est pas configuré : ajoutez-le au fichier .env." },
+};
+const UNREADABLE = {
+  ok: false as const,
+  errors: { form: "Demande illisible : rechargez la page." },
+};
+
 export async function saveBlogDraftAction(input: unknown): Promise<SaveBlogResult> {
   const checked = checkBlogDraft(input);
   if (!checked.ok) return checked;
   const pool = getBlogPool();
-  if (!pool) {
-    return {
-      ok: false,
-      errors: { form: "BLOG_DATABASE_URL n’est pas configuré : ajoutez-le au fichier .env." },
-    };
-  }
+  if (!pool) return NO_DATABASE;
   try {
     return await saveBlogPostDraft(pool, checked.draft);
   } catch (error) {
@@ -50,4 +69,119 @@ export async function translateBlogVersionAction(input: unknown): Promise<Transl
     console.error("[studio] blog translate:", error);
     return { ok: false, error: "Traduction impossible : erreur inattendue du studio." };
   }
+}
+
+/** The post as the editor shows it now, or null once deleted. */
+async function freshPost(pool: Pool, groupId: string): Promise<EditorPost | null> {
+  const group = await getBlogPostGroup(pool, groupId);
+  return group ? toEditorPost(group) : null;
+}
+
+/** Runs one of the buttons below; an unexpected error comes back as a French message. */
+async function runBlogAction(
+  what: string,
+  work: (pool: Pool) => Promise<BlogEditorResult>,
+): Promise<BlogEditorResult> {
+  const pool = getBlogPool();
+  if (!pool) return NO_DATABASE;
+  try {
+    return await work(pool);
+  } catch (error) {
+    console.error(`[studio] blog ${what}:`, error);
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, errors: { form: `${what} impossible : ${message}` } };
+  }
+}
+
+/** The result of an operation on a post, with the post as it now is. */
+async function withPost(
+  pool: Pool,
+  groupId: string,
+  result: BlogActionResult,
+): Promise<BlogEditorResult> {
+  const post = await freshPost(pool, groupId);
+  return result.ok ? { ok: true, post } : { ...result, post };
+}
+
+/** `{ groupId, version }` as sent by the editor, or null. */
+function readTarget(input: unknown): { groupId: string; ref: VersionRef } | null {
+  if (typeof input !== "object" || input === null) return null;
+  const { groupId, version } = input as Record<string, unknown>;
+  const ref = readVersionRef(version);
+  return typeof groupId === "string" && ref ? { groupId, ref } : null;
+}
+
+/**
+ * "Publier": puts the chosen versions online. With unsaved changes the editor sends its draft: it
+ * is checked (each chosen version needs a title, a description and some text), saved, then
+ * published; otherwise it sends the versions as it loaded them.
+ */
+export async function publishBlogPostAction(input: unknown): Promise<BlogEditorResult> {
+  if (typeof input !== "object" || input === null) return UNREADABLE;
+  const { draft, groupId, versions, locales } = input as Record<string, unknown>;
+  const chosen = readLocales(locales);
+  if (!chosen) return UNREADABLE;
+  return runBlogAction("Publication", async (pool) => {
+    let id: string;
+    let refs: VersionRef[];
+    if (draft !== undefined) {
+      const checked = checkBlogDraft(draft);
+      if (!checked.ok) return checked;
+      const problems = draftPublishProblems(checked.draft, chosen);
+      if (problems) return { ok: false, errors: problems };
+      const saved = await saveBlogPostDraft(pool, checked.draft);
+      if (!saved.ok) return saved;
+      id = saved.groupId;
+      refs = saved.versions;
+    } else {
+      const read = Array.isArray(versions) ? versions.map(readVersionRef) : [null];
+      if (typeof groupId !== "string" || read.some((ref) => !ref)) return UNREADABLE;
+      id = groupId;
+      refs = read as VersionRef[];
+    }
+    const targets = refs.filter((ref) => chosen.includes(ref.locale));
+    if (targets.length !== chosen.length) return UNREADABLE;
+    return withPost(pool, id, await publishBlogVersions(pool, id, targets));
+  });
+}
+
+/** "Dépublier": the version leaves its site and becomes a draft again. */
+export async function unpublishBlogVersionAction(input: unknown): Promise<BlogEditorResult> {
+  const target = readTarget(input);
+  if (!target) return UNREADABLE;
+  return runBlogAction("Dépublication", async (pool) =>
+    withPost(pool, target.groupId, await unpublishBlogVersion(pool, target.groupId, target.ref)),
+  );
+}
+
+/** "Annuler les modifications": an online version drops the changes saved since. */
+export async function discardBlogChangesAction(input: unknown): Promise<BlogEditorResult> {
+  const target = readTarget(input);
+  if (!target) return UNREADABLE;
+  return runBlogAction("Annulation", async (pool) =>
+    withPost(pool, target.groupId, await discardBlogChanges(pool, target.groupId, target.ref)),
+  );
+}
+
+/** "Supprimer cette version": a draft version and the images only it used. */
+export async function deleteBlogVersionAction(input: unknown): Promise<BlogEditorResult> {
+  const target = readTarget(input);
+  if (!target) return UNREADABLE;
+  return runBlogAction("Suppression", async (pool) =>
+    withPost(
+      pool,
+      target.groupId,
+      await deleteBlogVersion(pool, target.groupId, target.ref, removeBlogImages),
+    ),
+  );
+}
+
+/** "Supprimer l’article": refused while a version is online. */
+export async function deleteBlogPostAction(input: unknown): Promise<BlogEditorResult> {
+  const groupId =
+    typeof input === "object" && input !== null ? (input as Record<string, unknown>).groupId : null;
+  if (typeof groupId !== "string") return UNREADABLE;
+  return runBlogAction("Suppression", async (pool) =>
+    withPost(pool, groupId, await deleteBlogPost(pool, groupId, removeBlogImages)),
+  );
 }

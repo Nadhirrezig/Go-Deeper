@@ -97,3 +97,14 @@ export async function readBlogImage(
   const object = await client.getBytes(blogImageKey(id));
   return object?.body ?? null;
 }
+
+/** Deletes images (`blog/<uuid>.webp`) from a site's bucket, one after the other. */
+export async function removeBlogImages(
+  site: BlogSite,
+  ids: string[],
+  client: R2Client = blogImageClient(site),
+): Promise<void> {
+  for (const id of ids) {
+    if (isUuid(id)) await client.deleteObject(blogImageKey(id));
+  }
+}
