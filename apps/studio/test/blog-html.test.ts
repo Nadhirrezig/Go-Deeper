@@ -35,6 +35,15 @@ describe("cleanBlogHtml", () => {
     expect(cleanBlogHtml("<p></p>")).toBe("");
   });
 
+  it("keeps the site's own images only, with their description", () => {
+    const id = "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11";
+    const html =
+      `<p>a</p><img src="/api/r2/blog/${id}.webp" alt="Carte" title="t" width="9">` +
+      `<img src="https://evil.example/x.png"><img src="/blog-media/vipvisa/${id}.webp">` +
+      `<img src="data:image/png;base64,AAAA"><img src="/api/r2/blog/${id}.png">`;
+    expect(cleanBlogHtml(html)).toBe(`<p>a</p><img src="/api/r2/blog/${id}.webp" alt="Carte" />`);
+  });
+
   it("makes new-tab links safe", () => {
     expect(cleanBlogHtml('<a href="https://x.com" target="_blank" rel="nofollow">x</a>')).toBe(
       '<a href="https://x.com" target="_blank" rel="noopener noreferrer">x</a>',

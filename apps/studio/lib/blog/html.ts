@@ -1,9 +1,11 @@
 import type { BlogLocale } from "@vipgroup/shared";
 import sanitizeHtml from "sanitize-html";
+import { isSiteImageSrc } from "./images";
 
 /**
- * What a post's HTML may hold once saved: what the editor makes (B5 adds images). The sites render
- * it as it is, so everything else (scripts, styles, event handlers, other links) is removed here.
+ * What a post's HTML may hold once saved: what the editor makes. The sites render it as it is, so
+ * everything else (scripts, styles, event handlers, other links, outside images) is removed here.
+ * An image stays only as one of the site's own (`/api/r2/blog/<uuid>.webp`, see images.ts).
  */
 const CLEAN: sanitizeHtml.IOptions = {
   allowedTags: [
@@ -23,8 +25,10 @@ const CLEAN: sanitizeHtml.IOptions = {
     "hr",
     "code",
     "pre",
+    "img",
   ],
-  allowedAttributes: { a: ["href", "target", "rel"] },
+  allowedAttributes: { a: ["href", "target", "rel"], img: ["src", "alt"] },
+  exclusiveFilter: (frame) => frame.tag === "img" && !isSiteImageSrc(frame.attribs.src ?? ""),
   allowedSchemes: ["http", "https", "mailto", "tel"],
   allowProtocolRelative: false,
   transformTags: {
