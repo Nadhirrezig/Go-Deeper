@@ -280,6 +280,14 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   "-3"… when the site already has one in that language; it follows the title until published. A version online on its site is shown read-only for now. n8n's
   plain-text drafts open as paragraphs and are saved as HTML. Leaving with unsaved changes asks
   first; a version changed elsewhere since it was opened is not overwritten (reload the page).
+- **Images** (post page): **Image de couverture** (shown at the top of the post, on its card and in
+  shared links) and **Image** in the editor's toolbar, which also asks for a one-line description;
+  an image file can also be dropped or pasted into the text. JPG, PNG, WebP, GIF or AVIF, 10 MB at
+  most; the studio stores it as WebP, at most 1600 px wide, upright, without its metadata, in the
+  post's site bucket (`blog/<id>.webp` in `vipvisa`, `goexperience` or `vipdestinations`), with the
+  same R2 token as the flipbooks. Each site shows it at `/api/r2/blog/<id>.webp`; the studio
+  shows it at `/blog-media/<site>/<id>.webp`. Once an image is sent for a new post, its site is
+  fixed. Images copied from other websites are not kept.
 
 Books converted with `pnpm convert` appear in "Général" the next time the studio starts. A
 conversion cut short by stopping the studio is shown as "Conversion interrompue".
@@ -296,6 +304,7 @@ finish).
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`      | none                             | Cloudflare R2 token the studio publishes with (see below) |
 | `R2_BUCKET`                                                      | `goexperience`                   | R2 bucket goexperience.travel reads                       |
 | `R2_BUCKET_VIPDESTINATIONS`                                      | `vipdestinations`                | R2 bucket www.vipdestinations.fr reads                    |
+| `R2_BUCKET_VIPVISA`                                              | `vipvisa`                        | R2 bucket vipvisa.tn reads (blog images)                  |
 | `GOEXPERIENCE_URL`                                               | `https://goexperience.travel`    | Site address for "Voir sur le site" and share links       |
 | `VIPDESTINATIONS_URL`                                            | `https://www.vipdestinations.fr` | Same, for VIP Destinations                                |
 | `POSTGRES_PASSWORD`                                              | none (required by Docker)        | Password of the studio's PostgreSQL database              |

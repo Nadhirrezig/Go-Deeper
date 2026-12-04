@@ -154,6 +154,24 @@ Decisions taken for Module 1:
   (vite 8.3.8, not the release of the day). vipvisa deploys with pnpm: its `package-lock.json` is
   stale (already missing `@neondatabase/serverless`). Tested locally: vipvisa built and run on a
   local copy of the table with a stand-in R2 (presigned GETs answered from memory).
+- Done in B5b: the studio's token writes the three buckets (`R2_BUCKET_VIPVISA`, default `vipvisa`,
+  added). `lib/blog/images.ts` (no server code: limits, accepted types, `checkImageFile`, the two
+  addresses and their conversion: `toStudioImages` / `toSiteImages`, `coverToStudio` /
+  `coverToSite`, `hasStudioImage`), `lib/blog/image-upload.ts` (`blogImageBucket`,
+  `convertBlogImage`: sharp, `rotate()`, 1600 px max without enlarging, WebP quality 82, no
+  metadata; `uploadBlogImage` → `blog/<uuid>.webp`; `readBlogImage`), `R2Client.getBytes`.
+  Routes: `POST /api/blog-images` (route handler, not a Server Action: their 1 MB body limit) and
+  `GET /blog-media/<site>/<uuid>.webp` (the studio's preview, `private` cache). Saving converts the
+  studio's addresses into the site's for that post's own site only; `cleanBlogHtml` keeps an
+  `<img>` only with a `/api/r2/blog/<uuid>.webp` src (and `alt`). `coverImage` in the draft: sent
+  → saved on every version sent (null removes); left out → each version keeps its own. Editor: a
+  cover picker; the toolbar's "Image" (asks for a description) and image files dropped or pasted
+  are uploaded; images pasted as HTML from other sites are removed (`transformPastedHTML`); a new
+  post's site is locked once it has an image. Tests: `blog-images` (real sharp, fake R2),
+  `blog-html`, `blog-editor-db`, `blog-editor-ui`, `r2-client`; driven in Chromium against a
+  stand-in R2 shared by the studio and a local vipvisa: cover 3000 px JPEG → 1600 px WebP, toolbar
+  image with its description, a dropped file, save, reload, then the post on vipvisa (cover on the
+  card and the page, images in the text, `og:image`), all through each side's own route.
 
 ## Module 2 — Flipbooks (done)
 
@@ -452,8 +470,8 @@ All paths in the manifest are relative to the manifest's own URL. The reader res
 
 - Node.js 22 LTS, pnpm 9+, TypeScript `strict`
 - **studio**: Next.js (latest stable, App Router), Tailwind CSS v4, React 19, `pg` (PostgreSQL, from S8b),
-  Tiptap (`@tiptap/react`, `@tiptap/pm`, `@tiptap/core`, `@tiptap/starter-kit`, `~3.34`, from B4),
-  `sanitize-html` (from B4)
+  Tiptap (`@tiptap/react`, `@tiptap/pm`, `@tiptap/core`, `@tiptap/starter-kit`, `~3.34`, from B4;
+  `@tiptap/extension-image`, from B5b), `sanitize-html` (from B4), `sharp` (blog images, from B5b)
 - **converter**: `pdfjs-dist` (render + text), `@napi-rs/canvas` (Node canvas for pdfjs), `sharp` (WebP), `commander` (CLI)
 - **flipbook**: `page-flip` (StPageFlip, MIT). Built with `tsup`. Styles in one plain CSS file, every class prefixed `vgf-`, theming through CSS variables (`--vgf-*`). Do NOT use turn.js (paid licence).
 - Testing: `vitest`
