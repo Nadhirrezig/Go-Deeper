@@ -226,6 +226,20 @@ Decisions taken for Module 1:
   local copy of the table and a stand-in R2 (refused without description, publish a new post,
   edit online + save, preview, list badge, discard, edit + publish, slug kept, delete a version,
   unpublish, delete the post and its cover).
+- Done in B8 (decisions: n8n's AI assistant applies the change from a prompt; the studio's Neon
+  connection; English + French drafts; no email; vipvisa's API no longer called): the workflow
+  "VIP VISA – Daily AI Blog Post (7 PM)" keeps news → AI post → "Validate Blog Post Format", then
+  "Prepare translation" (4 texts; the article as `<p>`), "Translate to French" (the translation
+  workflow, `X-Studio-Key`, one call per text, On Error: Continue), "Build drafts" (studio's slug
+  base, reading time and limits; French left out when title or text is missing, empty or English),
+  "Save drafts to Neon" (Postgres credential "VIP VISA Blog (Neon)", one INSERT … SELECT: one
+  `group_id`, `draft` rows, vipvisa / n8n / text, author "VIP VISA Editorial", first free slug
+  `base`, `base-2`…). NewsAPI's key moves to the `NewsAPI` Header Auth credential; the POST to
+  vipvisa's API, its result nodes and the Gmail step are removed. Sources and the paste-ready
+  prompt in `docs/n8n/vipvisa-blog-drafts/` (`prompt.txt` must hold the three files unchanged),
+  guide in `docs/blog-n8n-drafts.md`. Tests: `n8n-blog-drafts` (the Code nodes with a stand-in for
+  n8n's `$` / `$input` / `itemMatching`, the SQL on PostgreSQL, then the studio's list, editor and
+  save on the result).
 
 ## Module 2 — Flipbooks (done)
 

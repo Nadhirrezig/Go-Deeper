@@ -311,6 +311,10 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   as it is on the site until **Publier…**). Nothing is saved until **Enregistrer**. The translation
   is done by an n8n workflow:
   [docs/blog-translation-n8n.md](docs/blog-translation-n8n.md).
+- **VIP VISA's daily post**: every evening at 7 PM, the n8n workflow "VIP VISA – Daily AI Blog
+  Post" saves an AI post as drafts (English, and French through the translation workflow) on VIP
+  VISA, source "n8n". Nothing goes online until the team publishes it here. Set-up, the prompt for
+  n8n's assistant and the checklist: [docs/blog-n8n-drafts.md](docs/blog-n8n-drafts.md).
 
 Books converted with `pnpm convert` appear in "Général" the next time the studio starts. A
 conversion cut short by stopping the studio is shown as "Conversion interrompue".
