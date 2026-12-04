@@ -276,7 +276,7 @@ describe.skipIf(!url)("shared blog table (PostgreSQL)", () => {
       "SELECT published_at FROM blog_posts WHERE slug = 'before-b1'",
     );
 
-    expect(await migrateBlog(pool)).toEqual([2]);
+    expect(await migrateBlog(pool)).toEqual([2, 3]);
 
     const { rows } = await pool.query(
       `SELECT slug, published_at, created_at FROM blog_posts ORDER BY slug`,
@@ -285,6 +285,15 @@ describe.skipIf(!url)("shared blog table (PostgreSQL)", () => {
     expect(bySlug.between.published_at).toEqual(bySlug.between.created_at);
     expect(bySlug["a-draft"].published_at).toBeNull();
     expect(bySlug["before-b1"].published_at).toEqual(before[0]!.published_at);
+  });
+
+  it("adds the pending column, empty, that vipvisa.tn never reads (migration 3)", async () => {
+    await legacyTable();
+    await vipvisaInsert("kept");
+    await migrateBlog(pool);
+    const { rows } = await pool.query("SELECT pending FROM blog_posts");
+    expect(rows).toEqual([{ pending: null }]);
+    expect((await vipvisaSelect()).rows.map((r) => r.slug)).toEqual(["kept"]);
   });
 
   it("creates the table in an empty database", async () => {

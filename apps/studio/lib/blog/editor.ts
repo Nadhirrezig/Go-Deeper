@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { slugify } from "@vipgroup/shared";
-import type { BlogLocale, BlogPost, BlogSite } from "@vipgroup/shared";
+import type { BlogLocale, BlogPendingChanges, BlogPost, BlogSite } from "@vipgroup/shared";
 import type { Pool, PoolClient } from "pg";
 import { BLOG_AUTHOR, versionName } from "./draft";
 import type { BlogDraftErrors, BlogPostDraft, SaveBlogResult, SavedBlogVersion } from "./draft";
-import { cleanBlogHtml, readTime } from "./html";
+import { cleanBlogHtml, readTime, textToHtml } from "./html";
 import { coverToSite, toSiteImages } from "./images";
 
 /** A post and all its versions (French first), as the editor opens it. */
@@ -14,7 +14,8 @@ export interface BlogPostGroup {
   versions: BlogPost[];
 }
 
-interface PostRow {
+/** A row of blog_posts as the studio reads it (POST_COLUMNS). */
+export interface PostRow {
   id: string;
   group_id: string;
   site: BlogPost["site"];
@@ -34,13 +35,19 @@ interface PostRow {
   created_at: Date;
   updated_at: Date;
   published_at: Date | null;
+  pending: BlogPendingChanges | null;
 }
 
-const COLUMNS = `id, group_id, site, locale, status, source, slug, title, description, labels,
-  content, content_format, author, date::text AS date, read_time, cover_image, created_at,
-  updated_at, published_at`;
+export const POST_COLUMNS = `id, group_id, site, locale, status, source, slug, title, description,
+  labels, content, content_format, author, date::text AS date, read_time, cover_image, created_at,
+  updated_at, published_at, pending`;
+const COLUMNS = POST_COLUMNS;
 
-function rowToPost(row: PostRow): BlogPost {
+/** The live content of a row as the editor's HTML (n8n's text becomes paragraphs). */
+export const liveHtml = (row: Pick<PostRow, "content" | "content_format">) =>
+  row.content_format === "text" ? cleanBlogHtml(textToHtml(row.content)) : row.content;
+
+export function rowToPost(row: PostRow): BlogPost {
   return {
     id: row.id,
     groupId: row.group_id,
@@ -61,6 +68,7 @@ function rowToPost(row: PostRow): BlogPost {
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     publishedAt: row.published_at?.toISOString() ?? null,
+    pending: row.pending ?? null,
   };
 }
 
@@ -110,11 +118,13 @@ const isUniqueViolation = (error: unknown) =>
   error instanceof Error && "code" in error && error.code === "23505";
 
 /**
- * Saves a checked draft (checkBlogDraft) in one transaction: updates the versions that exist (drafts
- * only, unchanged since they were loaded) and adds the new ones as studio drafts. Each version's
- * slug is made from its title (freeSlug), so it follows the title while the version is a draft.
- * Content is cleaned and stored as HTML; the author is BLOG_AUTHOR. A save that raced another one
- * is tried again (twice at most), so a slug taken meanwhile simply gets the next number.
+ * Saves a checked draft (checkBlogDraft) in one transaction: updates the versions that exist
+ * (unchanged since they were loaded) and adds the new ones as studio drafts. A draft's slug is
+ * made from its title (freeSlug) until the version is first published; then it never changes. An
+ * online version is not touched: its changes go to `pending`, shown on the site only once
+ * published (none when they equal what is online). Content is cleaned and stored as HTML; the
+ * author is BLOG_AUTHOR. A save that raced another one is tried again (twice at most), so a slug
+ * taken meanwhile simply gets the next number.
  */
 export async function saveBlogPostDraft(
   pool: Pool,
@@ -157,12 +167,6 @@ async function saveOnce(
     for (const version of draft.versions) {
       const row = existing.get(version.locale);
       if (!row) continue;
-      if (row.status === "published") {
-        await client.query("ROLLBACK");
-        return fail({
-          form: `${capitalize(versionName(version.locale))} est en ligne : elle ne peut pas être modifiée ici pour l’instant.`,
-        });
-      }
       if (version.id !== row.id || version.updatedAt !== row.updated_at.toISOString()) {
         await client.query("ROLLBACK");
         return fail({
@@ -177,7 +181,33 @@ async function saveOnce(
     const saved: SavedBlogVersion[] = [];
     for (const version of draft.versions) {
       const content = cleanBlogHtml(toSiteImages(version.content, site));
-      const slug = await freeSlug(client, site, version.locale, groupId, version.title);
+      const row = existing.get(version.locale);
+      if (row?.status === "published") {
+        const changes: BlogPendingChanges = {
+          title: version.title,
+          description: version.description,
+          labels: version.labels,
+          content,
+          date: version.date,
+          readTime: readTime(content, version.locale),
+          coverImage: setCover ? cover : (row.pending?.coverImage ?? row.cover_image),
+        };
+        const { rows } = await client.query<{ id: string; updated_at: Date }>(
+          `UPDATE blog_posts SET pending = $2::jsonb, updated_at = now() WHERE id = $1
+           RETURNING id, updated_at`,
+          [row.id, sameAsLive(row, changes) ? null : JSON.stringify(changes)],
+        );
+        saved.push({
+          locale: version.locale,
+          id: rows[0]!.id,
+          updatedAt: rows[0]!.updated_at.toISOString(),
+        });
+        continue;
+      }
+      // Once published, a version keeps its address (shared links), even back as a draft.
+      const slug = row?.published_at
+        ? row.slug
+        : await freeSlug(client, site, version.locale, groupId, version.title);
       const values = [
         slug,
         version.title,
@@ -187,7 +217,6 @@ async function saveOnce(
         version.date,
         readTime(content, version.locale),
       ];
-      const row = existing.get(version.locale);
       let result;
       if (row) {
         result = await client.query<{ id: string; updated_at: Date }>(
@@ -224,4 +253,16 @@ async function saveOnce(
   }
 }
 
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** True when saved changes would show exactly what is online: nothing is pending then. */
+function sameAsLive(row: PostRow, changes: BlogPendingChanges): boolean {
+  return (
+    changes.title === row.title &&
+    changes.description === row.description &&
+    JSON.stringify(changes.labels) === JSON.stringify(row.labels ?? []) &&
+    changes.content === liveHtml(row) &&
+    changes.date === row.date &&
+    changes.coverImage === row.cover_image
+  );
+}

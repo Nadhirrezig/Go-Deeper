@@ -138,16 +138,81 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
     ]);
   });
 
-  it("never changes a published version", async () => {
+  it("keeps an online version as it is and saves its changes as pending", async () => {
     const groupId = await n8nPost("online");
     const online = (await load(groupId)).versions[0]!;
     const result = await saveBlogPostDraft(pool, {
       groupId,
       site: "vipvisa",
-      versions: [en({ id: online.id, updatedAt: online.updatedAt })],
+      versions: [
+        en({
+          id: online.id,
+          updatedAt: online.updatedAt,
+          title: "New title",
+          content: "<p>New</p>",
+        }),
+      ],
+      coverImage: "/blog-media/vipvisa/6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11.webp",
     });
-    expect(!result.ok && result.errors.form).toMatch(/version anglaise est en ligne/);
-    expect((await load(groupId)).versions[0]!.title).toBe("From n8n");
+    expect(result.ok).toBe(true);
+    const saved = (await load(groupId)).versions[0]!;
+    // What the site shows does not move…
+    expect(saved).toMatchObject({
+      status: "published",
+      slug: "online",
+      title: "From n8n",
+      content: "One.\n\nTwo.",
+      coverImage: null,
+      author: "VIP VISA Editorial",
+    });
+    // …the changes wait for "Publier".
+    expect(saved.pending).toEqual({
+      title: "New title",
+      description: "Tout savoir.",
+      labels: ["Schengen"],
+      content: "<p>New</p>",
+      date: "2026-12-02",
+      readTime: "1 min read",
+      coverImage: "/api/r2/blog/6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11.webp",
+    });
+  });
+
+  it("keeps nothing pending when the changes are what is online", async () => {
+    const groupId = await n8nPost("same");
+    const online = (await load(groupId)).versions[0]!;
+    await saveBlogPostDraft(pool, {
+      groupId,
+      site: "vipvisa",
+      versions: [
+        en({
+          id: online.id,
+          updatedAt: online.updatedAt,
+          title: "From n8n",
+          description: "d",
+          labels: ["Tips"],
+          // n8n's text as the editor shows it.
+          content: "<p>One.</p><p>Two.</p>",
+          date: "2026-12-01",
+        }),
+      ],
+    });
+    expect((await load(groupId)).versions[0]!.pending).toBeNull();
+  });
+
+  it("keeps the address of a version once published, even back as a draft", async () => {
+    const groupId = await n8nPost("first-address");
+    await pool.query("UPDATE blog_posts SET status = 'draft' WHERE group_id = $1", [groupId]);
+    const draft = (await load(groupId)).versions[0]!;
+    await saveBlogPostDraft(pool, {
+      groupId,
+      site: "vipvisa",
+      versions: [en({ id: draft.id, updatedAt: draft.updatedAt, title: "A whole new title" })],
+    });
+    expect((await load(groupId)).versions[0]).toMatchObject({
+      title: "A whole new title",
+      slug: "first-address",
+      pending: null,
+    });
   });
 
   it("turns an edited n8n text draft into cleaned HTML by VIP Group", async () => {

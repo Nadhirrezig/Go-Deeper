@@ -107,6 +107,14 @@ export const BLOG_MIGRATIONS: readonly { version: number; description: string; s
        WHERE status = 'published' AND published_at IS NULL;
     `,
   },
+  {
+    version: 3,
+    description: "pending: the unpublished changes of an online version (the sites never read it)",
+    sql: `
+      SET LOCAL lock_timeout = '10s';
+      ALTER TABLE blog_posts ADD COLUMN pending jsonb;
+    `,
+  },
 ];
 
 /** Advisory lock key: two `blog:migrate` runs never overlap. */

@@ -14,6 +14,7 @@ export {
 export type {
   BlogContentFormat,
   BlogLocale,
+  BlogPendingChanges,
   BlogPost,
   BlogSite,
   BlogSource,

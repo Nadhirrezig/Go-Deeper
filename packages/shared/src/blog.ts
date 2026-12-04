@@ -41,6 +41,22 @@ export const isBlogSource = includes(BLOG_SOURCES);
 export const isBlogContentFormat = includes(BLOG_CONTENT_FORMATS);
 
 /**
+ * The unpublished changes of an online version (column `pending`, B7): saved by the studio, shown
+ * nowhere until "Publier" puts them in the row. The sites never read them.
+ */
+export interface BlogPendingChanges {
+  title: string;
+  description: string;
+  labels: string[];
+  /** HTML. */
+  content: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  readTime: string;
+  coverImage: string | null;
+}
+
+/**
  * One language version of a post: one row of `blog_posts`. The FR and EN versions of the same
  * post share `groupId` (and their site).
  */
@@ -64,10 +80,12 @@ export interface BlogPost {
   date: string;
   /** e.g. "5 min read". */
   readTime: string;
-  /** Absolute URL of the cover image, or null. */
+  /** Address of the cover image (/api/r2/blog/<uuid>.webp, served by the site), or null. */
   coverImage: string | null;
   createdAt: string; // ISO
   updatedAt: string; // ISO
-  /** When the post went online; null for a draft that never was. */
+  /** When the post went online; null for a draft that never was. Its slug is fixed once set. */
   publishedAt: string | null; // ISO
+  /** Unpublished changes of an online version, or null. */
+  pending: BlogPendingChanges | null;
 }
