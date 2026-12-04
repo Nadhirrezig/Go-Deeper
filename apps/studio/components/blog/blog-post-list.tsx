@@ -40,6 +40,7 @@ export function BlogPostList({ posts }: { posts: BlogPostSummary[] }) {
                   }
                 />
                 {version.locale.toUpperCase()} · {BLOG_STATUS_LABELS[version.status]}
+                {version.pending && " · modifié"}
               </li>
             ))}
           </ul>

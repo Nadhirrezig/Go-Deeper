@@ -10,6 +10,8 @@ export interface BlogVersionSummary {
   status: BlogStatus;
   slug: string;
   title: string;
+  /** Online, with saved changes the site does not show yet. */
+  pending: boolean;
 }
 
 /** A post in the list: its versions (rows sharing `group_id`), French first. */
@@ -44,7 +46,8 @@ const POSTS = `
            bool_or(status = 'published') AS has_published,
            bool_or(status = 'draft') AS has_draft,
            json_agg(json_build_object('id', id, 'locale', locale, 'status', status,
-                                      'slug', slug, 'title', title)
+                                      'slug', slug, 'title', title,
+                                      'pending', pending IS NOT NULL)
                     ORDER BY locale = 'fr' DESC, locale) AS versions
       FROM blog_posts
      GROUP BY group_id

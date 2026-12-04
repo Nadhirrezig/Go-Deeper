@@ -17,19 +17,27 @@ const post: BlogPostSummary = {
   date: "2026-11-05",
   updatedAt: "2026-11-06T08:30:00.000Z",
   versions: [
-    { id: "a", locale: "fr", status: "draft", slug: "guide-visa", title: "Guide du visa Schengen" },
+    {
+      id: "a",
+      locale: "fr",
+      status: "draft",
+      slug: "guide-visa",
+      title: "Guide du visa Schengen",
+      pending: false,
+    },
     {
       id: "b",
       locale: "en",
       status: "published",
       slug: "visa-guide",
       title: "Schengen visa guide",
+      pending: true,
     },
   ],
 };
 
 describe("BlogPostList", () => {
-  it("shows the title, site, source, date and each version's status", () => {
+  it("shows the title, site, source, date and each version's status and changes", () => {
     render(<BlogPostList posts={[post]} />);
     const title = screen.getByText("Guide du visa Schengen");
     expect(title.getAttribute("lang")).toBe("fr");
@@ -37,7 +45,7 @@ describe("BlogPostList", () => {
     const versions = within(screen.getByRole("list", { name: "Versions" }));
     expect(versions.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "FR · Brouillon",
-      "EN · En ligne",
+      "EN · En ligne · modifié",
     ]);
   });
 });

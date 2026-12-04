@@ -66,6 +66,7 @@ describe.skipIf(!url)("blog list (PostgreSQL)", () => {
       title: "Visa guide",
       status: "published",
       source: "n8n",
+      pending: JSON.stringify({ title: "Visa guide 2027" }),
       date: "2026-11-02",
       created_at: "2026-11-02T10:00:00Z",
       updated_at: "2026-11-02T10:00:00Z",
@@ -91,9 +92,9 @@ describe.skipIf(!url)("blog list (PostgreSQL)", () => {
       date: "2026-11-05",
       updatedAt: "2026-11-06T08:30:00.000Z",
     });
-    expect(posts[0]!.versions.map((v) => [v.locale, v.status, v.title])).toEqual([
-      ["fr", "draft", "Guide visa"],
-      ["en", "published", "Visa guide"],
+    expect(posts[0]!.versions.map((v) => [v.locale, v.status, v.title, v.pending])).toEqual([
+      ["fr", "draft", "Guide visa", false],
+      ["en", "published", "Visa guide", true], // changes saved, not published yet
     ]);
   });
 
