@@ -1,0 +1,311 @@
+import type { BlogLocale, BlogPendingChanges, BlogSite } from "@vipgroup/shared";
+import type { Pool, PoolClient } from "pg";
+import { BLOG_AUTHOR, versionName, type BlogDraftErrors, type BlogField } from "./draft";
+import { capitalize, liveHtml, POST_COLUMNS, type PostRow } from "./editor";
+import { plainText } from "./html";
+
+/**
+ * Publier / Dépublier / Annuler les modifications / Supprimer (B7). Each runs in one transaction on
+ * the post's rows, locked, and refuses a version changed since the editor loaded it.
+ */
+
+/** A version as the editor knows it: its row and the updated_at it was loaded with. */
+export interface VersionRef {
+  locale: BlogLocale;
+  id: string;
+  updatedAt: string;
+}
+
+export type BlogActionResult = { ok: true } | { ok: false; errors: BlogDraftErrors };
+
+/** Deletes images (blog/<uuid>.webp) from a site's bucket; the actions pass R2's. */
+export type RemoveImages = (site: BlogSite, ids: string[]) => Promise<void>;
+
+const fail = (errors: BlogDraftErrors): BlogActionResult => ({ ok: false, errors });
+const Name = (locale: BlogLocale) => capitalize(versionName(locale));
+
+/** What a version must hold to go online, as French messages per field (empty when ready). */
+export function publishProblems(fields: {
+  title: string;
+  description: string;
+  content: string;
+}): Partial<Record<BlogField, string>> {
+  const problems: Partial<Record<BlogField, string>> = {};
+  if (!fields.title.trim()) problems.title = "Ajoutez un titre avant de publier.";
+  if (!fields.description.trim()) {
+    problems.description =
+      "Ajoutez une description avant de publier : elle s’affiche sur la carte de l’article et dans Google.";
+  }
+  if (!plainText(fields.content))
+    problems.content = "Ajoutez le texte de l’article avant de publier.";
+  return problems;
+}
+
+/** The post's rows, locked for this transaction, by language. */
+async function lockPost(client: PoolClient, groupId: string): Promise<Map<BlogLocale, PostRow>> {
+  const { rows } = await client.query<PostRow>(
+    `SELECT ${POST_COLUMNS} FROM blog_posts WHERE group_id = $1 FOR UPDATE`,
+    [groupId],
+  );
+  return new Map(rows.map((row) => [row.locale, row]));
+}
+
+/** Runs `work` in a transaction; it returns ok to commit, anything else rolls back. */
+async function inTransaction(
+  pool: Pool,
+  work: (client: PoolClient) => Promise<BlogActionResult>,
+): Promise<BlogActionResult> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query(result.ok ? "COMMIT" : "ROLLBACK");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+const GONE = { form: "Cet article n’existe plus (supprimé entre-temps ?)." };
+const changedMeanwhile = (locale: BlogLocale) => ({
+  form: `${Name(locale)} a été modifiée entre-temps (ailleurs ?) : rechargez la page.`,
+});
+
+/** The row of `ref`, or the reason it cannot be used. */
+function rowOf(
+  rows: Map<BlogLocale, PostRow>,
+  ref: VersionRef,
+): { row: PostRow } | { errors: BlogDraftErrors } {
+  if (!rows.size) return { errors: GONE };
+  const row = rows.get(ref.locale);
+  if (!row || row.id !== ref.id || row.updated_at.toISOString() !== ref.updatedAt) {
+    return { errors: changedMeanwhile(ref.locale) };
+  }
+  return { row };
+}
+
+/**
+ * Puts versions online: a draft becomes published (its address is fixed from then on); an online
+ * version takes its pending changes. Every version must hold a title, a description and some text
+ * (publishProblems); otherwise nothing changes.
+ */
+export async function publishBlogVersions(
+  pool: Pool,
+  groupId: string,
+  refs: VersionRef[],
+): Promise<BlogActionResult> {
+  return inTransaction(pool, async (client) => {
+    const rows = await lockPost(client, groupId);
+    const targets: PostRow[] = [];
+    const versions: NonNullable<BlogDraftErrors["versions"]> = {};
+    for (const ref of refs) {
+      const found = rowOf(rows, ref);
+      if ("errors" in found) return fail(found.errors);
+      const { row } = found;
+      if (row.status === "published" && !row.pending) continue; // already online as it is
+      const fields = row.pending ?? { ...row, content: liveHtml(row) };
+      const problems = publishProblems(fields);
+      if (Object.keys(problems).length) versions[row.locale] = problems;
+      targets.push(row);
+    }
+    if (Object.keys(versions).length) return fail({ versions });
+
+    for (const row of targets) {
+      if (row.status === "draft") {
+        await client.query(
+          `UPDATE blog_posts SET status = 'published', published_at = now(), updated_at = now()
+            WHERE id = $1`,
+          [row.id],
+        );
+      } else {
+        await applyPending(client, row.id, row.pending!, "published");
+      }
+    }
+    return { ok: true };
+  });
+}
+
+/** Writes pending changes into the row (what the site shows), with `status`, and clears them. */
+async function applyPending(
+  client: PoolClient,
+  id: string,
+  changes: BlogPendingChanges,
+  status: "published" | "draft",
+): Promise<void> {
+  await client.query(
+    `UPDATE blog_posts
+        SET title = $2, description = $3, labels = $4::jsonb, content = $5,
+            content_format = 'html', date = $6, read_time = $7, cover_image = $8, author = $9,
+            status = $10, pending = NULL, updated_at = now()
+      WHERE id = $1`,
+    [
+      id,
+      changes.title,
+      changes.description,
+      JSON.stringify(changes.labels),
+      changes.content,
+      changes.date,
+      changes.readTime,
+      changes.coverImage,
+      BLOG_AUTHOR,
+      status,
+    ],
+  );
+}
+
+/**
+ * Takes a version off its site: it becomes a draft again, holding its pending changes if any. Its
+ * address stays the same, should it go online again.
+ */
+export async function unpublishBlogVersion(
+  pool: Pool,
+  groupId: string,
+  ref: VersionRef,
+): Promise<BlogActionResult> {
+  return inTransaction(pool, async (client) => {
+    const found = rowOf(await lockPost(client, groupId), ref);
+    if ("errors" in found) return fail(found.errors);
+    const { row } = found;
+    if (row.status !== "published")
+      return fail({ form: `${Name(ref.locale)} n’est pas en ligne.` });
+    if (row.pending) await applyPending(client, row.id, row.pending, "draft");
+    else {
+      await client.query(
+        "UPDATE blog_posts SET status = 'draft', updated_at = now() WHERE id = $1",
+        [row.id],
+      );
+    }
+    return { ok: true };
+  });
+}
+
+/** Drops the pending changes of an online version: the editor shows what is online again. */
+export async function discardBlogChanges(
+  pool: Pool,
+  groupId: string,
+  ref: VersionRef,
+): Promise<BlogActionResult> {
+  return inTransaction(pool, async (client) => {
+    const found = rowOf(await lockPost(client, groupId), ref);
+    if ("errors" in found) return fail(found.errors);
+    await client.query("UPDATE blog_posts SET pending = NULL, updated_at = now() WHERE id = $1", [
+      found.row.id,
+    ]);
+    return { ok: true };
+  });
+}
+
+const IMAGE_SRC =
+  /\/api\/r2\/blog\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.webp/g;
+
+/** The images a row shows or will show: in its content, its cover and its pending changes. */
+export function rowImageIds(row: Pick<PostRow, "content" | "cover_image" | "pending">): string[] {
+  const text = [row.content, row.cover_image, row.pending?.content, row.pending?.coverImage].join(
+    " ",
+  );
+  return [...new Set([...text.matchAll(IMAGE_SRC)].map((match) => match[1]!))];
+}
+
+/** Of `ids`, those no other row of the table refers to (safe to delete from the bucket). */
+async function unusedImages(
+  client: PoolClient,
+  ids: string[],
+  except: string[],
+): Promise<string[]> {
+  const unused: string[] = [];
+  for (const id of ids) {
+    const { rows } = await client.query(
+      `SELECT 1 FROM blog_posts
+        WHERE NOT (id = ANY($2::uuid[]))
+          AND (content LIKE $1 OR cover_image LIKE $1 OR pending::text LIKE $1)
+        LIMIT 1`,
+      [`%/api/r2/blog/${id}.webp%`, except],
+    );
+    if (!rows.length) unused.push(id);
+  }
+  return unused;
+}
+
+/**
+ * Deletes rows and then the images only they used. The rows go first (one transaction); a failure
+ * to delete an image afterwards leaves an unused file in the bucket, nothing on the sites.
+ */
+async function deleteRows(
+  pool: Pool,
+  groupId: string,
+  pick: (rows: Map<BlogLocale, PostRow>) => { rows: PostRow[] } | { errors: BlogDraftErrors },
+  removeImages: RemoveImages,
+): Promise<BlogActionResult> {
+  let site: BlogSite | undefined;
+  let images: string[] = [];
+  const result = await inTransaction(pool, async (client) => {
+    const all = await lockPost(client, groupId);
+    if (!all.size) return fail(GONE);
+    const picked = pick(all);
+    if ("errors" in picked) return fail(picked.errors);
+    const ids = picked.rows.map((row) => row.id);
+    site = picked.rows[0]?.site;
+    images = await unusedImages(client, [...new Set(picked.rows.flatMap(rowImageIds))], ids);
+    await client.query("DELETE FROM blog_posts WHERE id = ANY($1::uuid[])", [ids]);
+    return { ok: true };
+  });
+  if (result.ok && site && images.length) {
+    try {
+      await removeImages(site, images);
+    } catch (error) {
+      console.error("[studio] blog images left in the bucket:", images, error);
+    }
+  }
+  return result;
+}
+
+/** Deletes one draft version (the whole post when it is the only one), with its images. */
+export async function deleteBlogVersion(
+  pool: Pool,
+  groupId: string,
+  ref: VersionRef,
+  removeImages: RemoveImages,
+): Promise<BlogActionResult> {
+  return deleteRows(
+    pool,
+    groupId,
+    (rows) => {
+      const found = rowOf(rows, ref);
+      if ("errors" in found) return found;
+      if (found.row.status === "published") {
+        return {
+          errors: { form: `${Name(ref.locale)} est en ligne : dépubliez-la d’abord.` },
+        };
+      }
+      return { rows: [found.row] };
+    },
+    removeImages,
+  );
+}
+
+/** Deletes a post and its images; refused while a version is online. */
+export async function deleteBlogPost(
+  pool: Pool,
+  groupId: string,
+  removeImages: RemoveImages,
+): Promise<BlogActionResult> {
+  return deleteRows(
+    pool,
+    groupId,
+    (rows) => {
+      const online = [...rows.values()].filter((row) => row.status === "published");
+      if (online.length) {
+        return {
+          errors: {
+            form: "Cet article est en ligne : dépubliez d’abord chacune de ses versions.",
+          },
+        };
+      }
+      return { rows: [...rows.values()] };
+    },
+    removeImages,
+  );
+}

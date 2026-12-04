@@ -31,7 +31,7 @@ export interface BlogPostDraft {
   coverImage?: string | null;
 }
 
-export type BlogField = "title" | "description" | "labels" | "date";
+export type BlogField = "title" | "description" | "labels" | "date" | "content";
 
 export interface BlogDraftErrors {
   /** About the whole post (or the save itself). */

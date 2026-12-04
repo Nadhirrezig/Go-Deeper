@@ -1,0 +1,318 @@
+import { Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BlogVersionDraft } from "../lib/blog/draft";
+import { getBlogPostGroup, saveBlogPostDraft } from "../lib/blog/editor";
+import {
+  deleteBlogPost,
+  deleteBlogVersion,
+  discardBlogChanges,
+  publishBlogVersions,
+  publishProblems,
+  rowImageIds,
+  unpublishBlogVersion,
+  type RemoveImages,
+  type VersionRef,
+} from "../lib/blog/publish";
+import { migrateBlog } from "../lib/blog/schema";
+
+/**
+ * Publier / Dépublier / Annuler / Supprimer, on a real server when TEST_DATABASE_URL is set (see
+ * postgres-library.test.ts), skipped otherwise.
+ */
+const url = process.env.TEST_DATABASE_URL;
+const SCHEMA = "vgf_blog_publish_test";
+let pool: Pool;
+
+const IMG_A = "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11";
+const IMG_B = "00000000-0000-4000-8000-000000000002";
+const studioImg = (id: string) => `/blog-media/vipvisa/${id}.webp`;
+const siteImg = (id: string) => `/api/r2/blog/${id}.webp`;
+
+const fr = (changes: Partial<BlogVersionDraft> = {}): BlogVersionDraft => ({
+  locale: "fr",
+  title: "Guide du visa",
+  description: "Tout savoir.",
+  labels: ["Schengen"],
+  date: "2026-12-02",
+  content: `<p>Bonjour</p><img src="${studioImg(IMG_A)}" alt="Carte">`,
+  ...changes,
+});
+const en = (changes: Partial<BlogVersionDraft> = {}): BlogVersionDraft =>
+  fr({ locale: "en", title: "Visa guide", content: "<p>Hello</p>", ...changes });
+
+async function load(groupId: string) {
+  const group = await getBlogPostGroup(pool, groupId);
+  if (!group) throw new Error("no such post");
+  return group;
+}
+const version = async (groupId: string, locale: "fr" | "en") =>
+  (await load(groupId)).versions.find((v) => v.locale === locale)!;
+const ref = async (groupId: string, locale: "fr" | "en"): Promise<VersionRef> => {
+  const v = await version(groupId, locale);
+  return { locale, id: v.id, updatedAt: v.updatedAt };
+};
+
+/** A post saved by the studio (drafts). */
+async function post(versions = [fr(), en()], coverImage: string | null = null) {
+  const result = await saveBlogPostDraft(pool, { site: "vipvisa", versions, coverImage });
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  return result.groupId;
+}
+
+const removed = () => vi.fn<RemoveImages>(async () => {});
+
+describe("publishProblems / rowImageIds", () => {
+  it("asks for a title, a description and some text", () => {
+    expect(
+      publishProblems({ title: " ", description: "", content: `<p> </p><img src="x">` }),
+    ).toEqual({
+      title: "Ajoutez un titre avant de publier.",
+      description:
+        "Ajoutez une description avant de publier : elle s’affiche sur la carte de l’article et dans Google.",
+      content: "Ajoutez le texte de l’article avant de publier.",
+    });
+    expect(publishProblems({ title: "T", description: "D", content: "<p>x</p>" })).toEqual({});
+  });
+
+  it("finds the images of the content, the cover and the pending changes, once each", () => {
+    expect(
+      rowImageIds({
+        content: `<img src="${siteImg(IMG_A)}"><img src="${siteImg(IMG_A)}">`,
+        cover_image: siteImg(IMG_B),
+        pending: {
+          title: "",
+          description: "",
+          labels: [],
+          content: `<img src="${siteImg(IMG_B)}">`,
+          date: "2026-12-02",
+          readTime: "",
+          coverImage: null,
+        },
+      }).sort(),
+    ).toEqual([IMG_B, IMG_A].sort());
+  });
+});
+
+describe.skipIf(!url)("publishing (PostgreSQL)", () => {
+  beforeAll(() => {
+    pool = new Pool({ connectionString: url, options: `-c search_path=${SCHEMA}` });
+  });
+
+  afterAll(async () => {
+    await pool?.end();
+  });
+
+  beforeEach(async () => {
+    await pool.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await pool.query(`CREATE SCHEMA ${SCHEMA}`);
+    await migrateBlog(pool);
+  });
+
+  it("puts drafts online and fixes their address", async () => {
+    const groupId = await post();
+    const before = await version(groupId, "fr");
+    expect(before.publishedAt).toBeNull();
+
+    expect(
+      await publishBlogVersions(pool, groupId, [
+        await ref(groupId, "fr"),
+        await ref(groupId, "en"),
+      ]),
+    ).toEqual({ ok: true });
+    for (const v of (await load(groupId)).versions) {
+      expect(v.status).toBe("published");
+      expect(v.publishedAt).not.toBeNull();
+    }
+    // Online: a new title goes to pending, the address does not move.
+    const online = await version(groupId, "fr");
+    await saveBlogPostDraft(pool, {
+      groupId,
+      site: "vipvisa",
+      versions: [fr({ id: online.id, updatedAt: online.updatedAt, title: "Autre titre" })],
+    });
+    expect(await version(groupId, "fr")).toMatchObject({
+      slug: before.slug,
+      title: "Guide du visa",
+    });
+  });
+
+  it("refuses a version without a description or text, and publishes nothing", async () => {
+    const groupId = await post([fr(), en({ description: "", content: "<p></p>" })]);
+    const result = await publishBlogVersions(pool, groupId, [
+      await ref(groupId, "fr"),
+      await ref(groupId, "en"),
+    ]);
+    expect(result).toEqual({
+      ok: false,
+      errors: {
+        versions: {
+          en: {
+            description:
+              "Ajoutez une description avant de publier : elle s’affiche sur la carte de l’article et dans Google.",
+            content: "Ajoutez le texte de l’article avant de publier.",
+          },
+        },
+      },
+    });
+    expect((await load(groupId)).versions.map((v) => v.status)).toEqual(["draft", "draft"]);
+  });
+
+  it("puts an online version's pending changes online, by VIP Group", async () => {
+    const groupId = await post([fr()]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    const online = await version(groupId, "fr");
+    await saveBlogPostDraft(pool, {
+      groupId,
+      site: "vipvisa",
+      versions: [
+        fr({
+          id: online.id,
+          updatedAt: online.updatedAt,
+          title: "Titre revu",
+          content: "<p>Revu</p>",
+        }),
+      ],
+      coverImage: studioImg(IMG_B),
+    });
+    expect((await version(groupId, "fr")).pending).not.toBeNull();
+
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    expect(await version(groupId, "fr")).toMatchObject({
+      status: "published",
+      slug: online.slug,
+      title: "Titre revu",
+      content: "<p>Revu</p>",
+      contentFormat: "html",
+      coverImage: siteImg(IMG_B),
+      author: "VIP Group",
+      pending: null,
+      publishedAt: online.publishedAt,
+    });
+  });
+
+  it("leaves an online version with nothing pending as it is", async () => {
+    const groupId = await post([fr()]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    const online = await version(groupId, "fr");
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    expect((await version(groupId, "fr")).updatedAt).toBe(online.updatedAt);
+  });
+
+  it("refuses a version changed since it was loaded, or a post that is gone", async () => {
+    const groupId = await post([fr()]);
+    const stale = await ref(groupId, "fr");
+    const now = await version(groupId, "fr");
+    await saveBlogPostDraft(pool, {
+      groupId,
+      site: "vipvisa",
+      versions: [fr({ id: now.id, updatedAt: now.updatedAt, title: "Changé" })],
+    });
+    const result = await publishBlogVersions(pool, groupId, [stale]);
+    expect(!result.ok && result.errors.form).toMatch(/modifiée entre-temps/);
+
+    const gone = await publishBlogVersions(pool, "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a99", [stale]);
+    expect(!gone.ok && gone.errors.form).toMatch(/n’existe plus/);
+  });
+
+  it("takes a version off the site, keeping its pending changes as the draft", async () => {
+    const groupId = await post([fr()]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    const online = await version(groupId, "fr");
+    await saveBlogPostDraft(pool, {
+      groupId,
+      site: "vipvisa",
+      versions: [fr({ id: online.id, updatedAt: online.updatedAt, title: "En cours" })],
+    });
+
+    expect(await unpublishBlogVersion(pool, groupId, await ref(groupId, "fr"))).toEqual({
+      ok: true,
+    });
+    expect(await version(groupId, "fr")).toMatchObject({
+      status: "draft",
+      title: "En cours",
+      pending: null,
+      slug: online.slug,
+      publishedAt: online.publishedAt,
+    });
+
+    const again = await unpublishBlogVersion(pool, groupId, await ref(groupId, "fr"));
+    expect(!again.ok && again.errors.form).toBe("La version française n’est pas en ligne.");
+  });
+
+  it("drops pending changes and keeps what is online", async () => {
+    const groupId = await post([fr()]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    const online = await version(groupId, "fr");
+    await saveBlogPostDraft(pool, {
+      groupId,
+      site: "vipvisa",
+      versions: [fr({ id: online.id, updatedAt: online.updatedAt, title: "Brouillon" })],
+    });
+    await discardBlogChanges(pool, groupId, await ref(groupId, "fr"));
+    expect(await version(groupId, "fr")).toMatchObject({
+      title: "Guide du visa",
+      pending: null,
+      status: "published",
+    });
+  });
+
+  it("deletes a draft version and only the images no other version uses", async () => {
+    const groupId = await post([
+      fr({ content: `<p>a</p><img src="${studioImg(IMG_A)}">` }),
+      en({ content: `<p>b</p><img src="${studioImg(IMG_A)}"><img src="${studioImg(IMG_B)}">` }),
+    ]);
+    const remove = removed();
+    expect(await deleteBlogVersion(pool, groupId, await ref(groupId, "en"), remove)).toEqual({
+      ok: true,
+    });
+    expect((await load(groupId)).versions.map((v) => v.locale)).toEqual(["fr"]);
+    expect(remove).toHaveBeenCalledWith("vipvisa", [IMG_B]); // IMG_A is still in the French one
+
+    // The last version: the post is gone, with its images.
+    await deleteBlogVersion(pool, groupId, await ref(groupId, "fr"), remove);
+    expect(await getBlogPostGroup(pool, groupId)).toBeNull();
+    expect(remove).toHaveBeenLastCalledWith("vipvisa", [IMG_A]);
+  });
+
+  it("refuses to delete what is online", async () => {
+    const groupId = await post();
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    const remove = removed();
+
+    const oneVersion = await deleteBlogVersion(pool, groupId, await ref(groupId, "fr"), remove);
+    expect(!oneVersion.ok && oneVersion.errors.form).toBe(
+      "La version française est en ligne : dépubliez-la d’abord.",
+    );
+    const wholePost = await deleteBlogPost(pool, groupId, remove);
+    expect(!wholePost.ok && wholePost.errors.form).toMatch(/dépubliez d’abord/);
+    expect((await load(groupId)).versions).toHaveLength(2);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("deletes a post with its cover and images, keeping those another post uses", async () => {
+    const groupId = await post(
+      [fr({ content: `<p>a</p><img src="${studioImg(IMG_A)}">` }), en()],
+      studioImg(IMG_B),
+    );
+    // Another post shows IMG_A too (pasted by hand in the database).
+    const other = await post([fr({ content: `<p>x</p><img src="${studioImg(IMG_A)}">` })]);
+    const remove = removed();
+
+    expect(await deleteBlogPost(pool, groupId, remove)).toEqual({ ok: true });
+    expect(await getBlogPostGroup(pool, groupId)).toBeNull();
+    expect(remove).toHaveBeenCalledWith("vipvisa", [IMG_B]);
+    expect(await getBlogPostGroup(pool, other)).not.toBeNull();
+  });
+
+  it("still deletes the post when the bucket refuses to delete an image", async () => {
+    const groupId = await post([fr()]);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = vi.fn<RemoveImages>(async () => {
+      throw new Error("R2 down");
+    });
+    expect(await deleteBlogPost(pool, groupId, failing)).toEqual({ ok: true });
+    expect(await getBlogPostGroup(pool, groupId)).toBeNull();
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+});

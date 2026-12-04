@@ -73,9 +73,13 @@ export function textToHtml(text: string): string {
 }
 
 /** "4 min read" / "4 min de lecture" at 200 words a minute (1 at least), as vipvisa's API counts. */
+/** The words of a post's HTML, without tags. */
+export function plainText(html: string): string {
+  return sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} }).trim();
+}
+
 export function readTime(html: string, locale: BlogLocale): string {
-  const text = sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} });
-  const words = text.split(/\s+/).filter(Boolean).length;
+  const words = plainText(html).split(/\s+/).filter(Boolean).length;
   const minutes = Math.max(1, Math.ceil(words / 200));
   return locale === "fr" ? `${minutes} min de lecture` : `${minutes} min read`;
 }
