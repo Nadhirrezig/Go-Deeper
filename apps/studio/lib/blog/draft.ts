@@ -24,6 +24,11 @@ export interface BlogPostDraft {
   groupId?: string;
   site: BlogSite;
   versions: BlogVersionDraft[];
+  /**
+   * The cover, as the studio shows it (/blog-media/<site>/<uuid>.webp): saved on every version
+   * sent. null removes it; left out, each version keeps its own.
+   */
+  coverImage?: string | null;
 }
 
 export type BlogField = "title" | "description" | "labels" | "date";
@@ -69,9 +74,10 @@ export function checkBlogDraft(
 ): { ok: true; draft: BlogPostDraft } | { ok: false; errors: BlogDraftErrors } {
   const bad = { ok: false as const, errors: { form: "Article illisible : rechargez la page." } };
   if (typeof input !== "object" || input === null) return bad;
-  const { groupId, site, versions } = input as Record<string, unknown>;
+  const { groupId, site, versions, coverImage } = input as Record<string, unknown>;
   if (!isBlogSite(site) || !Array.isArray(versions)) return bad;
   if (groupId !== undefined && !isString(groupId)) return bad;
+  if (coverImage !== undefined && coverImage !== null && !isString(coverImage)) return bad;
   if (!versions.length) {
     return { ok: false, errors: { form: "Ajoutez au moins une version, française ou anglaise." } };
   }
@@ -124,5 +130,7 @@ export function checkBlogDraft(
   }
 
   if (Object.keys(errors).length) return { ok: false, errors: { versions: errors } };
-  return { ok: true, draft: { groupId: groupId as string | undefined, site, versions: clean } };
+  const draft: BlogPostDraft = { groupId: groupId as string | undefined, site, versions: clean };
+  if (coverImage !== undefined) draft.coverImage = coverImage as string | null;
+  return { ok: true, draft };
 }

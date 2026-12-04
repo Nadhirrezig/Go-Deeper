@@ -240,6 +240,53 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
     expect(slugs.sort()).toEqual(["visa-guide", "visa-guide-2", "visa-guide-3"]);
   });
 
+  it("saves the cover and the images under the site's address, dropping any other", async () => {
+    const img = "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11";
+    const content =
+      `<p>Voir :</p><img src="/blog-media/vipvisa/${img}.webp" alt="Carte">` +
+      `<img src="/blog-media/goexperience/${img}.webp"><img src="https://evil.example/x.png">`;
+    const created = await saveBlogPostDraft(pool, {
+      site: "vipvisa",
+      versions: [fr({ content }), en({ content })],
+      coverImage: `/blog-media/vipvisa/${img}.webp`,
+    });
+    if (!created.ok) throw new Error("not saved");
+    const group = await load(created.groupId);
+    for (const version of group.versions) {
+      expect(version.coverImage).toBe(`/api/r2/blog/${img}.webp`);
+      expect(version.content).toBe(
+        `<p>Voir :</p><img src="/api/r2/blog/${img}.webp" alt="Carte" />`,
+      );
+    }
+
+    // Left out: each version keeps its cover. null: removed.
+    const keep = group.versions.map((v) =>
+      fr({ locale: v.locale, id: v.id, updatedAt: v.updatedAt }),
+    );
+    await saveBlogPostDraft(pool, { groupId: created.groupId, site: "vipvisa", versions: keep });
+    expect((await load(created.groupId)).versions[0]!.coverImage).toBe(`/api/r2/blog/${img}.webp`);
+    const again = (await load(created.groupId)).versions.map((v) =>
+      fr({ locale: v.locale, id: v.id, updatedAt: v.updatedAt }),
+    );
+    await saveBlogPostDraft(pool, {
+      groupId: created.groupId,
+      site: "vipvisa",
+      versions: again,
+      coverImage: null,
+    });
+    expect((await load(created.groupId)).versions.map((v) => v.coverImage)).toEqual([null, null]);
+  });
+
+  it("refuses another site's image as a cover", async () => {
+    const created = await saveBlogPostDraft(pool, {
+      site: "vipvisa",
+      versions: [fr()],
+      coverImage: "/blog-media/goexperience/6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11.webp",
+    });
+    if (!created.ok) throw new Error("not saved");
+    expect((await load(created.groupId)).versions[0]!.coverImage).toBeNull();
+  });
+
   it("reports a post that no longer exists, and finds nothing for a bad id", async () => {
     const result = await saveBlogPostDraft(pool, {
       groupId: "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11",

@@ -5,6 +5,7 @@ import type { Pool, PoolClient } from "pg";
 import { BLOG_AUTHOR, versionName } from "./draft";
 import type { BlogDraftErrors, BlogPostDraft, SaveBlogResult, SavedBlogVersion } from "./draft";
 import { cleanBlogHtml, readTime } from "./html";
+import { coverToSite, toSiteImages } from "./images";
 
 /** A post and all its versions (French first), as the editor opens it. */
 export interface BlogPostGroup {
@@ -170,9 +171,12 @@ async function saveOnce(
       }
     }
 
+    // Images: the studio's addresses become the site's (any other image is dropped by cleaning).
+    const setCover = draft.coverImage !== undefined;
+    const cover = coverToSite(draft.coverImage, site);
     const saved: SavedBlogVersion[] = [];
     for (const version of draft.versions) {
-      const content = cleanBlogHtml(version.content);
+      const content = cleanBlogHtml(toSiteImages(version.content, site));
       const slug = await freeSlug(client, site, version.locale, groupId, version.title);
       const values = [
         slug,
@@ -190,20 +194,21 @@ async function saveOnce(
           `UPDATE blog_posts
               SET slug = $2, title = $3, description = $4, labels = $5::jsonb, content = $6,
                   content_format = 'html', date = $7, read_time = $8, author = $9,
+                  cover_image = CASE WHEN $10::boolean THEN $11 ELSE cover_image END,
                   updated_at = now()
             WHERE id = $1
         RETURNING id, updated_at`,
-          [row.id, ...values, BLOG_AUTHOR],
+          [row.id, ...values, BLOG_AUTHOR, setCover, cover],
         );
       } else {
         result = await client.query<{ id: string; updated_at: Date }>(
           `INSERT INTO blog_posts (slug, title, description, labels, content, date, read_time,
-                                   author, id, group_id, site, locale, status, source,
-                                   content_format)
-           VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11, $12, 'draft', 'studio',
-                   'html')
+                                   author, id, group_id, site, locale, cover_image, status,
+                                   source, content_format)
+           VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'draft',
+                   'studio', 'html')
            RETURNING id, updated_at`,
-          [...values, BLOG_AUTHOR, newId(), groupId, site, version.locale],
+          [...values, BLOG_AUTHOR, newId(), groupId, site, version.locale, cover],
         );
       }
       const { id, updated_at } = result.rows[0]!;
