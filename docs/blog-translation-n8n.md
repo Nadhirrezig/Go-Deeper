@@ -1,98 +1,71 @@
 # Blog translation: the n8n workflow
 
-The studio's **Traduire depuis la version française / anglaise** buttons send one version of a post to
-an n8n workflow, which translates it with an AI model and answers with the translation. The studio
-then fills the other version with it; nothing is saved until the team clicks **Enregistrer le
-brouillon**.
+The studio's **Traduire depuis la version française / anglaise** buttons translate one version of a
+post through an n8n workflow that translates **one text at a time**. The studio sends each field in
+its own call, all at once: the title, the description, the labels (together, as "a, b, c") and the
+content. It then fills the other version with the answers. Nothing is saved until the team clicks
+**Enregistrer le brouillon**.
 
-## Contract (version 1)
+## Contract
 
-Request: `POST <BLOG_TRANSLATE_URL>`, header `X-Studio-Key: <BLOG_TRANSLATE_KEY>`, JSON body:
-
-```json
-{
-  "version": 1,
-  "site": "vipvisa",
-  "from": "fr",
-  "to": "en",
-  "title": "Guide du visa Schengen",
-  "description": "Tout savoir avant de déposer votre dossier.",
-  "labels": ["Schengen", "Guide"],
-  "content": "<h2>Documents</h2><p>Votre <strong>passeport</strong>…</p><img data-image=\"1\" alt=\"Carte\">"
-}
-```
-
-Answer: HTTP 200 with JSON (a one-item list is accepted too):
+Each call: `POST <BLOG_TRANSLATE_URL>`, header `<BLOG_TRANSLATE_HEADER>: <BLOG_TRANSLATE_KEY>`,
+JSON body:
 
 ```json
-{
-  "title": "Schengen visa guide",
-  "description": "Everything to know before you apply.",
-  "labels": ["Schengen", "Guide"],
-  "content": "<h2>Documents</h2><p>Your <strong>passport</strong>…</p><img data-image=\"1\" alt=\"Map\">"
-}
+{ "text": "Guide du visa Schengen", "from": "fr", "to": "en" }
 ```
 
-- `content` is the post's HTML. Images arrive as markers, `<img data-image="N" alt="…">`: the AI never
-  sees an image address, and the studio puts each image back from its marker. A marker that does not
-  come back is reported to the team ("N image(s) n'ont pas suivi").
-- The studio waits 2 minutes at most. 401 / 403 = wrong key, 404 = workflow not active (or wrong
-  address), any other error = "a échoué".
+Answer: HTTP 200 with JSON. The studio reads any of these shapes:
 
-## The workflow (4 nodes)
+```json
+{ "language": "english", "output": "Schengen visa guide" }
+```
 
-1. **Webhook**
-   - HTTP Method: `POST` · Path: `studio-blog-translate`
-   - Authentication: **Header Auth**, with a new credential: Name `X-Studio-Key`, Value = a long
-     random key (make one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`).
-   - Respond: **Using 'Respond to Webhook' Node**.
-2. **OpenAI → Message a model** (the account the other workflows use)
-   - Model: the one you use for the VIP VISA blog workflow, or newer.
-   - Output content as JSON: **on**.
-   - Message 1, role **System**: the prompt below.
-   - Message 2, role **User**: `{{ JSON.stringify($json.body) }}`
-3. **Code** (JavaScript), to read the model's answer whatever its shape:
+```json
+[{ "output": { "language": "english", "output": "Schengen visa guide" } }]
+```
 
-   ````js
-   const out = $input.first().json;
-   const raw = out.message?.content ?? out.text ?? out;
-   const post = typeof raw === "string" ? JSON.parse(raw.replace(/```json|```/g, "").trim()) : raw;
-   return [
-     {
-       json: {
-         title: String(post.title ?? ""),
-         description: String(post.description ?? ""),
-         labels: Array.isArray(post.labels) ? post.labels.map(String) : [],
-         content: String(post.content ?? ""),
-       },
-     },
-   ];
-   ````
+(also `{ "output": { … } }` and `[{ "language": …, "output": … }]`).
 
-4. **Respond to Webhook**: Respond With **First Incoming Item** (response code 200).
+- `language`: `english` or `french` (also `en`, `fr`, `anglais`, `français`). When it is not the
+  language asked for (`to`), the studio still fills the field but tells the team to check it ("À
+  vérifier : le titre (peut-être pas dans la bonne langue)").
+- `output`: the translated text. A first line "Detected language: …" is removed.
+- The content is HTML. Its images arrive as markers, `<img data-image="N" alt="…">`: the AI never
+  sees an image address, and the studio puts each image back from its marker. A marker that does
+  not come back is reported ("1 image(s) n'ont pas suivi").
+- The studio waits 2 minutes at most per call. 401 / 403 = wrong key, 404 = workflow not active
+  (or wrong address), any other error = "a échoué (code)".
 
-Then **activate** the workflow and copy its **Production URL** (not the Test URL).
+## The workflow (as built: Webhook → AI Agent → Respond with JSON)
 
-### System prompt
+1. **Webhook:** POST, path `translate`, Authentication **Header Auth**, Respond **Using 'Respond to
+   Webhook' Node**.
+2. **AI Agent:** prompt (user message) `{{ $json.body.text }}`, with an **OpenAI Chat Model** and a
+   **JSON Output Parser** (example `{"language": "english", "output": "The translated text"}`).
+3. **Respond with JSON:** `{{ JSON.stringify({ language: $json.output.language, output: $json.output.output }) }}`.
+
+Then **activate** the workflow and use its **Production URL** (not the Test URL).
+
+### Two improvements to make in the AI Agent
+
+**1. Give it the direction** instead of letting it guess the language (a short title such as "Visa
+Schengen" is easy to misjudge). Start the System Message with an expression (`=` mode):
 
 ```
-You translate blog posts of VIP Group's websites (VIP Visa, VIP Destinations, GO Experience:
-visas, travel and events, for travellers from Tunisia) between French and English.
+Translate the text you receive into {{ $json.body.to === 'en' ? 'English' : 'French' }}.
+```
 
-You receive a JSON object: from, to, title, description, labels, content (HTML).
-Translate title, description, every label, and the visible text of content from "from" to "to".
+**2. Protect the HTML and the images.** Add these rules to the System Message:
 
-Rules:
-- Keep the HTML exactly: the same tags, in the same order, with the same attributes. Translate only
-  the text between tags and the alt attribute of <img> tags.
+```
+- The text may be HTML. Keep every tag exactly as it is, in the same order, with the same
+  attributes. Translate only the text between tags and the alt attribute of <img> tags.
 - Never change, add or remove an <img> tag or its data-image attribute.
-- Keep brand names as they are (VIP Visa, VIP Destinations, GO Experience, VIP Group). Keep numbers,
+- Keep brand names as they are: VIP Visa, VIP Destinations, GO Experience, VIP Group. Keep numbers,
   prices, dates, e-mail addresses and links.
-- Write natural, fluent text, as a native writer would. In French, address the reader as "vous".
-- The description stays under 160 characters.
-
-Answer with a JSON object only, no other text:
-{"title": "...", "description": "...", "labels": ["..."], "content": "..."}
+- A list of labels separated by commas stays a list separated by commas.
+- In French, address the reader as "vous".
 ```
 
 ## In the studio
@@ -101,7 +74,9 @@ Add to the repo's `.env`, then restart the studio:
 
 ```
 BLOG_TRANSLATE_URL=<the workflow's Production URL>
-BLOG_TRANSLATE_KEY=<the same key as in the Header Auth credential>
+BLOG_TRANSLATE_KEY=<the Value of the Header Auth credential>
+BLOG_TRANSLATE_HEADER=<the Name of the Header Auth credential>
 ```
 
-Without both, the translate buttons do not show.
+`BLOG_TRANSLATE_HEADER` defaults to `X-Studio-Key`. Without the URL and the key, the translate
+buttons do not show.

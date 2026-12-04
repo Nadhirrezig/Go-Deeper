@@ -172,21 +172,30 @@ Decisions taken for Module 1:
   stand-in R2 shared by the studio and a local vipvisa: cover 3000 px JPEG → 1600 px WebP, toolbar
   image with its description, a dropped file, save, reload, then the post on vipvisa (cover on the
   card and the page, images in the text, `og:image`), all through each side's own route.
-- **Translation (B6):** done by an n8n workflow (decision: n8n, not an AI SDK in the studio), called
-  from a Server Action with `BLOG_TRANSLATE_URL` + header `X-Studio-Key: BLOG_TRANSLATE_KEY`;
-  contract and workflow in `docs/blog-translation-n8n.md`. Images never reach the AI.
+- **Translation (B6):** done by Nadhir's n8n workflow (decision: n8n, not an AI SDK in the studio),
+  which translates **one text at a time**: `POST BLOG_TRANSLATE_URL` with `{ text, from, to }` and
+  the header `BLOG_TRANSLATE_HEADER: BLOG_TRANSLATE_KEY` (default header `X-Studio-Key`), answering
+  `{ language, output }` (also wrapped as `{ output: {…} }` or a one-item list). The studio sends
+  title, description, labels ("a, b, c") and content in parallel calls. Contract and the
+  recommended prompt rules in `docs/blog-translation-n8n.md`. Images never reach the AI.
 - Done in B6: `lib/blog/translate.ts` (`protectImages` → `<img data-image="N" alt>` markers,
   `restoreImages` (unknown or repeated markers and other images dropped, lost ones counted),
-  `translateBlogVersion`: POST, 120 s timeout, French messages for 401/403, 404, other errors,
-  network, timeout, incomplete answers; accepts n8n's one-item list; `translateConfigFromEnv`,
-  `readTranslateInput`), `translateBlogVersionAction` in `app/blogs/actions.ts`. Editor: in a
-  missing version's tab "Traduire depuis la version …" (primary) beside "Ajouter la version …"; in
-  an editable version "Retraduire depuis la version …" after `confirm()`; offered only when set up,
-  when the other version has a title and when the target is not online; the result fills the
-  version (date from the source when new), bumps `revision` so Tiptap starts afresh, and is not
-  saved; status "Traduction en cours…" (save off meanwhile), then "Traduction prête : relisez-la,
-  puis enregistrez." Tests: `blog-translate`, `blog-editor-ui`; driven in Chromium with a stand-in
-  n8n (key checked, markers only received, both images back with translated alt, saved as draft).
+  `readTranslation` (the four answer shapes; language names en/fr/english/french/anglais/français;
+  a leading "Detected language: …" line dropped), `translateText` (one call, 120 s timeout, French
+  messages for 401/403, 404, other errors, network, timeout, incomplete answers),
+  `translateBlogVersion` (empty fields not sent; labels split back on commas; `unsure` lists the
+  fields whose `language` is not the one asked), `translateConfigFromEnv`, `readTranslateInput`),
+  `translateBlogVersionAction` in `app/blogs/actions.ts`. Editor: in a missing version's tab
+  "Traduire depuis la version …" (primary) beside "Ajouter la version …"; in an editable version
+  "Retraduire depuis la version …" after `confirm()`; offered only when set up, when the other
+  version has a title and when the target is not online; the result fills the version (date from
+  the source when new), bumps `revision` so Tiptap starts afresh, and is not saved; status
+  "Traduction en cours…" (save off meanwhile), then "Traduction prête : relisez-la, puis
+  enregistrez." or "Traduction prête. À vérifier : …" (fields in another language, lost images).
+  Tests: `blog-translate`, `blog-editor-ui`; driven in Chromium against stand-ins of the workflow
+  (header checked, one call per field, markers only, images back with translated alt, draft
+  saved). Checked against the real workflow's definition and its 10:24 run (n8n MCP): body.text in,
+  `{ output: { language, output } }` out of the agent, `{ language, output }` sent back.
 
 ## Module 2 — Flipbooks (done)
 

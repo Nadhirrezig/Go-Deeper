@@ -317,6 +317,7 @@ finish).
 | `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` or `DATABASE_URL` | none                             | Outside Docker: use PostgreSQL instead of library.json    |
 | `BLOG_DATABASE_URL`                                              | none                             | The shared blog table (vipvisa's Neon database)           |
 | `BLOG_TRANSLATE_URL`, `BLOG_TRANSLATE_KEY`                       | none                             | n8n translation workflow and its key (no button without)  |
+| `BLOG_TRANSLATE_HEADER`                                          | `X-Studio-Key`                   | Header the workflow's Header Auth reads the key from      |
 
 Set them in `.env` (see `.env.example`).
 
