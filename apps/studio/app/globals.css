@@ -85,3 +85,12 @@ html {
 .blog-editor-content hr {
   border-color: var(--color-border);
 }
+.blog-editor-content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+.blog-editor-content img.ProseMirror-selectednode {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}

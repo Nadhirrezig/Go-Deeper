@@ -7,20 +7,33 @@ import type { SaveBlogResult } from "../lib/blog/draft";
 
 type Save = (draft: unknown) => Promise<SaveBlogResult>;
 
-// Tiptap needs a real browser layout; a text box stands in for it here.
+// Tiptap needs a real browser layout; a text box stands in for it here, with a button that
+// inserts an image the way the toolbar does (upload, then the image's address in the content).
 vi.mock("../components/blog/rich-text-editor", () => ({
   RichTextEditor: (props: {
     value: string;
     onChange: (html: string) => void;
     label: string;
     readOnly?: boolean;
+    onImage?: (file: File) => Promise<string | null>;
   }) => (
-    <textarea
-      aria-label={props.label}
-      defaultValue={props.value}
-      readOnly={props.readOnly}
-      onChange={(event) => props.onChange(event.target.value)}
-    />
+    <>
+      <textarea
+        aria-label={props.label}
+        defaultValue={props.value}
+        readOnly={props.readOnly}
+        onChange={(event) => props.onChange(event.target.value)}
+      />
+      <button
+        type="button"
+        onClick={async () => {
+          const src = await props.onImage?.(new File(["x"], "photo.jpg", { type: "image/jpeg" }));
+          if (src) props.onChange(`${props.value}<img src="${src}">`);
+        }}
+      >
+        Insérer une image (test)
+      </button>
+    </>
   ),
 }));
 
@@ -59,6 +72,7 @@ describe("BlogEditor: a new post", () => {
     );
     expect(save).toHaveBeenCalledWith({
       groupId: undefined,
+      coverImage: null,
       site: "goexperience",
       versions: [
         expect.objectContaining({
@@ -157,5 +171,70 @@ describe("BlogEditor: an n8n post online in English", () => {
       versions: [{ locale: "fr", title: "Guide du visa" }],
     });
     expect((save.mock.calls[0]![0] as { versions: unknown[] }).versions).toHaveLength(1);
+  });
+});
+
+describe("BlogEditor: images", () => {
+  const ID = "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11";
+  const photo = () => new File(["x"], "photo.jpg", { type: "image/jpeg" });
+  const coverInput = () => document.querySelector<HTMLInputElement>('[data-testid="cover-file"]')!;
+
+  it("chooses, shows and removes the cover, sent with the draft", async () => {
+    const user = userEvent.setup();
+    const save = okSave();
+    const upload = vi.fn(async () => ({
+      ok: true as const,
+      src: `/blog-media/vipvisa/${ID}.webp`,
+    }));
+    render(<BlogEditor post={{ site: "vipvisa", versions: {} }} save={save} upload={upload} />);
+
+    await user.upload(coverInput(), photo());
+    const preview = await screen.findByAltText("Couverture actuelle");
+    expect(preview.getAttribute("src")).toBe(`/blog-media/vipvisa/${ID}.webp`);
+    expect(upload).toHaveBeenCalledWith("vipvisa", expect.any(File));
+    // Its image is in vipvisa's bucket: the site can no longer change.
+    expect((screen.getByLabelText("Site") as HTMLSelectElement).disabled).toBe(true);
+
+    await user.type(screen.getByLabelText("Titre"), "Avec couverture");
+    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![0]).toMatchObject({ coverImage: `/blog-media/vipvisa/${ID}.webp` });
+
+    await user.click(screen.getByRole("button", { name: "Retirer la couverture" }));
+    expect(screen.queryByAltText("Couverture actuelle")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Enregistrer le brouillon" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1]![0]).toMatchObject({ coverImage: null });
+  });
+
+  it("shows why an image was refused, and keeps the site free", async () => {
+    const user = userEvent.setup();
+    const upload = vi.fn(async () => ({
+      ok: false as const,
+      error: "Image trop lourde : 10 Mo au plus.",
+    }));
+    render(<BlogEditor post={{ site: "vipvisa", versions: {} }} save={okSave()} upload={upload} />);
+
+    await user.upload(coverInput(), photo());
+    expect(await screen.findByText("Image trop lourde : 10 Mo au plus.")).toBeTruthy();
+    expect(screen.queryByAltText("Couverture actuelle")).toBeNull();
+    expect((screen.getByLabelText("Site") as HTMLSelectElement).disabled).toBe(false);
+  });
+
+  it("sends images in the text to the chosen site, then fixes the site", async () => {
+    const user = userEvent.setup();
+    const upload = vi.fn(async () => ({
+      ok: true as const,
+      src: `/blog-media/goexperience/${ID}.webp`,
+    }));
+    render(<BlogEditor post={{ site: "vipvisa", versions: {} }} save={okSave()} upload={upload} />);
+
+    await user.selectOptions(screen.getByLabelText("Site"), "goexperience");
+    await user.click(screen.getByRole("button", { name: "Insérer une image (test)" }));
+    await waitFor(() => expect(upload).toHaveBeenCalledWith("goexperience", expect.any(File)));
+    await waitFor(() =>
+      expect((screen.getByLabelText("Site") as HTMLSelectElement).disabled).toBe(true),
+    );
+    expect(screen.getByText(/Le site ne peut plus changer/)).toBeTruthy();
   });
 });

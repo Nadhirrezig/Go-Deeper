@@ -2,7 +2,7 @@
 
 import { BLOG_SITE_NAMES, BLOG_SITES } from "@vipgroup/shared";
 import type { BlogLocale, BlogSite, BlogSource } from "@vipgroup/shared";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   checkBlogDraft,
   versionName,
@@ -11,8 +11,10 @@ import {
   type SaveBlogResult,
 } from "../../lib/blog/draft";
 import { BLOG_SOURCE_LABELS } from "../../lib/blog/filter";
+import { BLOG_IMAGE_TYPES, hasStudioImage } from "../../lib/blog/images";
 import { buttonClass, inputClass } from "../ui/button";
 import { RichTextEditor } from "./rich-text-editor";
+import { uploadImageRequest, type UploadImage } from "./upload-image";
 
 /** A language version as the editor opens it (content as HTML). */
 export interface EditorVersion {
@@ -33,6 +35,8 @@ export interface EditorPost {
   site: BlogSite;
   source?: BlogSource;
   versions: Partial<Record<BlogLocale, EditorVersion>>;
+  /** The cover as the studio shows it (/blog-media/…), or null. */
+  coverImage?: string | null;
 }
 
 interface FormVersion extends Omit<EditorVersion, "labels"> {
@@ -71,9 +75,12 @@ function initialVersions(post: EditorPost): Partial<Record<BlogLocale, FormVersi
 export function BlogEditor({
   post,
   save,
+  upload = uploadImageRequest,
 }: {
   post: EditorPost;
   save: (draft: unknown) => Promise<SaveBlogResult>;
+  /** Sends an image to the post's site bucket (tests replace it). */
+  upload?: UploadImage;
 }) {
   const [groupId, setGroupId] = useState(post.groupId);
   const [site, setSite] = useState(post.site);
@@ -83,6 +90,10 @@ export function BlogEditor({
   const [dirty, setDirty] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [saving, startSaving] = useTransition();
+  const [cover, setCover] = useState(post.coverImage ?? null);
+  const [uploading, setUploading] = useState(0);
+  const [imageError, setImageError] = useState<string>();
+  const coverInput = useRef<HTMLInputElement>(null);
 
   // Leaving with unsaved changes asks first.
   useEffect(() => {
@@ -119,6 +130,33 @@ export function BlogEditor({
     (version): version is FormVersion => Boolean(version && !version.published),
   );
 
+  /** Uploads one image to the post's site; its studio address, or null (the error is shown). */
+  async function uploadImage(file: File): Promise<string | null> {
+    setUploading((count) => count + 1);
+    setImageError(undefined);
+    try {
+      const result = await upload(site, file);
+      if (result.ok) return result.src;
+      setImageError(result.error);
+      return null;
+    } finally {
+      setUploading((count) => count - 1);
+    }
+  }
+
+  async function pickCover(file: File | undefined) {
+    if (!file) return;
+    const src = await uploadImage(file);
+    if (src) {
+      setCover(src);
+      changed();
+    }
+  }
+
+  // Images go to the chosen site's bucket: once there are some, a new post's site is fixed.
+  const siteLocked =
+    Boolean(cover) || LOCALES.some((locale) => hasStudioImage(versions[locale]?.content ?? ""));
+
   function showErrors(found: BlogDraftErrors) {
     setErrors(found);
     setNotice(undefined);
@@ -140,6 +178,7 @@ export function BlogEditor({
         date: version.date,
         content: version.content,
       })),
+      coverImage: cover,
     };
     const checked = checkBlogDraft(draft);
     if (!checked.ok) return showErrors(checked.errors);
@@ -172,7 +211,12 @@ export function BlogEditor({
     ? errors.form
     : errors.versions
       ? "Corrigez les champs signalés."
-      : (notice ?? (dirty ? "Modifications non enregistrées." : ""));
+      : imageError
+        ? imageError
+        : uploading
+          ? "Envoi de l’image…"
+          : (notice ?? (dirty ? "Modifications non enregistrées." : ""));
+  const failed = Boolean(errors.form || errors.versions || (imageError && !uploading));
 
   return (
     <div className="flex flex-col gap-6">
@@ -184,15 +228,20 @@ export function BlogEditor({
             {post.source && ` · ${BLOG_SOURCE_LABELS[post.source]}`}
           </p>
         ) : (
-          <label className="flex max-w-xs flex-col gap-1.5 text-sm font-medium">
-            Site
+          <div className="flex max-w-md flex-col gap-1.5">
+            <label htmlFor="post-site" className="text-sm font-medium">
+              Site
+            </label>
             <select
+              id="post-site"
               value={site}
+              disabled={siteLocked}
+              aria-describedby={siteLocked ? "post-site-note" : undefined}
               onChange={(event) => {
                 setSite(event.target.value as BlogSite);
                 changed();
               }}
-              className={inputClass}
+              className={inputClass + " max-w-xs"}
             >
               {BLOG_SITES.map((value) => (
                 <option key={value} value={value}>
@@ -200,8 +249,69 @@ export function BlogEditor({
                 </option>
               ))}
             </select>
-          </label>
+            {siteLocked && (
+              <p id="post-site-note" className="text-xs text-muted-foreground">
+                Le site ne peut plus changer : des images ont déjà été envoyées pour lui.
+              </p>
+            )}
+          </div>
         )}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span id="cover-label" className="text-sm font-medium">
+          Image de couverture
+        </span>
+        <div className="flex flex-wrap items-end gap-3">
+          {cover && (
+            // eslint-disable-next-line @next/next/no-img-element -- a studio preview, not a page
+            <img
+              src={cover}
+              alt="Couverture actuelle"
+              className="h-32 w-56 rounded-xl object-cover ring-1 ring-zinc-900/10"
+            />
+          )}
+          <button
+            type="button"
+            className={buttonClass.secondary}
+            aria-describedby="cover-label"
+            disabled={uploading > 0 || editable.length === 0}
+            onClick={() => coverInput.current?.click()}
+          >
+            {cover ? "Changer l’image" : "Choisir une image"}
+          </button>
+          {cover && (
+            <button
+              type="button"
+              className={buttonClass.ghost}
+              disabled={editable.length === 0}
+              onClick={() => {
+                setCover(null);
+                changed();
+              }}
+            >
+              Retirer la couverture
+            </button>
+          )}
+          <input
+            ref={coverInput}
+            type="file"
+            accept={BLOG_IMAGE_TYPES.join(",")}
+            hidden
+            tabIndex={-1}
+            aria-hidden="true"
+            data-testid="cover-file"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = ""; // the same file can be picked again
+              void pickCover(file);
+            }}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          En haut de l’article, sur sa carte dans la liste et dans les partages (WhatsApp,
+          Facebook…).
+        </p>
       </div>
 
       <div role="tablist" aria-label="Langue" className="flex flex-wrap gap-2">
@@ -242,6 +352,7 @@ export function BlogEditor({
             version={current}
             errors={errors.versions?.[tab]}
             onChange={(change) => update(tab, change)}
+            onImage={uploadImage}
           />
         ) : (
           <div className="glass flex flex-col items-start gap-3 rounded-2xl p-6 text-sm">
@@ -258,15 +369,13 @@ export function BlogEditor({
           type="button"
           className={buttonClass.primary}
           onClick={onSave}
-          disabled={saving || editable.length === 0}
+          disabled={saving || uploading > 0 || editable.length === 0}
         >
           {saving ? "Enregistrement…" : "Enregistrer le brouillon"}
         </button>
         <p
           role="status"
-          className={
-            "text-sm " + (errors.form || errors.versions ? "text-danger" : "text-muted-foreground")
-          }
+          className={"text-sm " + (failed ? "text-danger" : "text-muted-foreground")}
         >
           {status}
         </p>
@@ -311,10 +420,12 @@ function VersionFields({
   version,
   errors,
   onChange,
+  onImage,
 }: {
   version: FormVersion;
   errors?: Partial<Record<BlogField, string>>;
   onChange: (change: Partial<FormVersion>) => void;
+  onImage: (file: File) => Promise<string | null>;
 }) {
   const readOnly = version.published;
   const id = (field: string) => `${version.locale}-${field}`;
@@ -389,6 +500,7 @@ function VersionFields({
           onChange={(content) => onChange({ content })}
           label={`Contenu de ${versionName(version.locale)}`}
           readOnly={readOnly}
+          onImage={onImage}
         />
       </div>
     </div>

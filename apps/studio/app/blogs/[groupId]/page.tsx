@@ -5,17 +5,25 @@ import { Breadcrumb } from "../../../components/ui/breadcrumb";
 import { getBlogPool } from "../../../lib/blog/db";
 import { getBlogPostGroup, type BlogPostGroup } from "../../../lib/blog/editor";
 import { textToHtml } from "../../../lib/blog/html";
+import { coverToStudio, toStudioImages } from "../../../lib/blog/images";
 import { saveBlogDraftAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
-/** What the editor opens: n8n's plain-text content becomes paragraphs. */
+/**
+ * What the editor opens: n8n's plain-text content becomes paragraphs, and images are read from the
+ * site's bucket through the studio (/blog-media/…). The cover is the first version's that has one.
+ */
 function toEditorPost(group: BlogPostGroup): EditorPost {
   const first = [...group.versions].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
   return {
     groupId: group.groupId,
     site: group.site,
     source: first?.source,
+    coverImage: coverToStudio(
+      group.versions.find((version) => version.coverImage)?.coverImage ?? null,
+      group.site,
+    ),
     versions: Object.fromEntries(
       group.versions.map((version) => [
         version.locale,
@@ -29,7 +37,10 @@ function toEditorPost(group: BlogPostGroup): EditorPost {
           description: version.description,
           labels: version.labels,
           date: version.date,
-          content: version.contentFormat === "text" ? textToHtml(version.content) : version.content,
+          content: toStudioImages(
+            version.contentFormat === "text" ? textToHtml(version.content) : version.content,
+            group.site,
+          ),
         },
       ]),
     ),

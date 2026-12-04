@@ -1,15 +1,29 @@
 "use client";
 
+import Image from "@tiptap/extension-image";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { useEffect, useRef } from "react";
+import { BLOG_IMAGE_TYPES } from "../../lib/blog/images";
 
-/** The editor's content: headings start at h2 (the page's h1 is the title); links stay editable. */
+/**
+ * The editor's content: headings start at h2 (the page's h1 is the title); links stay editable;
+ * images are blocks between paragraphs, only ever uploaded ones (never pasted data).
+ */
 const extensions = [
   StarterKit.configure({
     heading: { levels: [2, 3] },
     link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
   }),
+  Image.configure({ inline: false, allowBase64: false }),
 ];
+
+const imageFiles = (files: FileList | null | undefined): File[] =>
+  [...(files ?? [])].filter((file) => file.type.startsWith("image/"));
+
+const ALT_QUESTION =
+  "Décrivez l’image en une phrase (lue par Google et par les personnes malvoyantes). " +
+  "Laissez vide si elle est seulement décorative.";
 
 interface Tool {
   label: string;
@@ -84,18 +98,45 @@ const TOOLS: Tool[] = [
   { label: "Rétablir", text: "↷", run: (e) => e.chain().focus().redo().run() },
 ];
 
-/** Word-like editor for a post's content (Tiptap). `value` is read once; changes go to onChange. */
+/**
+ * Word-like editor for a post's content (Tiptap). `value` is read once; changes go to onChange.
+ * With `onImage` (uploads a file, gives its address or null), images can be inserted from the
+ * toolbar, dropped or pasted as files.
+ */
 export function RichTextEditor({
   value,
   onChange,
   label,
   readOnly = false,
+  onImage,
 }: {
   value: string;
   onChange: (html: string) => void;
   label: string;
   readOnly?: boolean;
+  onImage?: (file: File) => Promise<string | null>;
 }) {
+  // The editor's handlers are set once: they reach the latest props and editor through refs.
+  const onImageRef = useRef(onImage);
+  const editorRef = useRef<Editor | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    onImageRef.current = onImage;
+  });
+
+  /** Uploads each file in turn and inserts it at `at` (or at the cursor), as it arrives. */
+  async function insertImages(files: File[], at?: number, askAlt = false) {
+    for (const file of files) {
+      const src = await onImageRef.current?.(file);
+      const current = editorRef.current;
+      if (!src || !current) continue;
+      const alt = askAlt ? (window.prompt(ALT_QUESTION) ?? "").trim() : "";
+      const image = { type: "image", attrs: { src, alt } };
+      if (at === undefined) current.chain().focus().insertContent(image).run();
+      else current.chain().insertContentAt(at, image).run();
+    }
+  }
+
   const editor = useEditor({
     extensions,
     content: value,
@@ -109,9 +150,32 @@ export function RichTextEditor({
         "aria-multiline": "true",
         "aria-label": label,
       },
+      // An image file dropped or pasted is uploaded like one picked from the toolbar.
+      handleDrop: (view, event, _slice, moved) => {
+        const files = imageFiles(event.dataTransfer?.files);
+        if (moved || !files.length || !onImageRef.current) return false;
+        event.preventDefault();
+        void insertImages(
+          files,
+          view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos,
+        );
+        return true;
+      },
+      handlePaste: (_view, event) => {
+        const files = imageFiles(event.clipboardData?.files);
+        if (!files.length || !onImageRef.current) return false;
+        event.preventDefault();
+        void insertImages(files);
+        return true;
+      },
+      // Images copied from other websites cannot be kept (a post holds its site's images only).
+      transformPastedHTML: (html) => html.replace(/<img\b[^>]*>/gi, ""),
     },
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
   });
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
   // Re-render the toolbar when the selection or the content changes (active buttons).
   const active = useEditorState({
     editor,
@@ -146,6 +210,34 @@ export function RichTextEditor({
               {tool.text}
             </button>
           ))}
+          {onImage && (
+            <>
+              <button
+                type="button"
+                aria-label="Insérer une image"
+                title="Insérer une image"
+                disabled={!editor}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => fileInput.current?.click()}
+                className="h-8 min-w-8 rounded-lg px-2 text-sm font-medium transition hover:bg-zinc-900/5"
+              >
+                Image
+              </button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={BLOG_IMAGE_TYPES.join(",")}
+                hidden
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(event) => {
+                  const files = imageFiles(event.target.files);
+                  event.target.value = ""; // the same file can be picked again
+                  void insertImages(files, undefined, true);
+                }}
+              />
+            </>
+          )}
         </div>
       )}
       <EditorContent editor={editor} />
