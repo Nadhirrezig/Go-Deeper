@@ -199,3 +199,17 @@ describe("parseListPage", () => {
     ).toEqual({ objects: [], nextToken: undefined });
   });
 });
+
+describe("getBytes", () => {
+  it("reads an object's bytes and type, and null when it is missing", async () => {
+    const r2 = createFakeR2();
+    const client = createR2Client(config, { fetch: r2.fetch, sleep: noSleep });
+    await client.putObject("blog/a.webp", new Uint8Array([82, 73, 70, 70]), "image/webp");
+
+    expect(await client.getBytes("blog/a.webp")).toEqual({
+      body: new Uint8Array([82, 73, 70, 70]),
+      contentType: "image/webp",
+    });
+    expect(await client.getBytes("blog/missing.webp")).toBeNull();
+  });
+});

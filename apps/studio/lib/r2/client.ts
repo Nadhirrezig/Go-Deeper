@@ -29,6 +29,8 @@ export interface R2Client {
   listObjects(prefix: string): Promise<R2Object[]>;
   /** An object's content as text (e.g. flipbooks/index.json), or null when it does not exist. */
   getText(key: string): Promise<string | null>;
+  /** A small object's bytes and type (a blog image), or null when it does not exist. */
+  getBytes(key: string): Promise<{ body: Uint8Array<ArrayBuffer>; contentType: string } | null>;
 }
 
 export interface R2ClientDeps {
@@ -167,6 +169,20 @@ export function createR2Client(config: R2Config, deps: R2ClientDeps = {}): R2Cli
         [404],
       );
       return response.status === 404 ? null : await response.text();
+    },
+
+    async getBytes(key) {
+      const response = await request(
+        `GET ${key}`,
+        () => url("GET", key),
+        { method: "GET", cache: "no-store" },
+        [404],
+      );
+      if (response.status === 404) return null;
+      return {
+        body: new Uint8Array(await response.arrayBuffer()),
+        contentType: response.headers.get("content-type") ?? "application/octet-stream",
+      };
     },
 
     async listObjects(prefix) {
