@@ -2,32 +2,52 @@ import { isBlogLocale, isBlogSite } from "@vipgroup/shared";
 import type { BlogLocale, BlogSite } from "@vipgroup/shared";
 
 /**
- * AI translation of one version of a post (B6), done by an n8n workflow the studio calls:
- * POST BLOG_TRANSLATE_URL with the header `X-Studio-Key: BLOG_TRANSLATE_KEY` and a
- * TranslateRequest; n8n answers a TranslatedFields. Images never reach the AI: each <img> is sent
- * as a marker (<img data-image="1" alt="…">) and put back from the markers that return.
+ * AI translation of one version of a post (B6), done by an n8n workflow that translates one text
+ * at a time (docs/blog-translation-n8n.md). The studio sends each field (title, description,
+ * labels, content) in its own call, all at once:
+ *   POST BLOG_TRANSLATE_URL, header `<BLOG_TRANSLATE_HEADER>: <BLOG_TRANSLATE_KEY>`,
+ *   body { "text": "…", "from": "fr", "to": "en" }
+ * and reads { "language": "english", "output": "…" }, however n8n wraps it. Images never reach the
+ * AI: each <img> is sent as a marker (<img data-image="1" alt="…">) and put back from the markers
+ * that return.
  */
 
-/** What the studio sends (contract with the n8n workflow, version 1). */
-export interface TranslateRequest {
-  version: 1;
+/** A version to translate, as the editor sends it. */
+export interface TranslateInput {
   site: BlogSite;
   from: BlogLocale;
   to: BlogLocale;
   title: string;
   description: string;
   labels: string[];
-  /** HTML of the post, images as <img data-image="N" alt="…"> markers. */
+  /** HTML of the post (the studio's image addresses). */
   content: string;
 }
 
-/** What the workflow answers (and what the editor receives, images restored). */
-export interface TranslatedFields {
+/** What one call sends to the workflow. */
+export interface TranslateTextRequest {
+  text: string;
+  from: BlogLocale;
+  to: BlogLocale;
+}
+
+/** The fields of a version, as the translation fills them. */
+export type TranslateField = "title" | "description" | "labels" | "content";
+
+export interface TranslateResult {
   title: string;
   description: string;
   labels: string[];
+  /** HTML, the images put back. */
   content: string;
+  /** Images of the original that the translation lost (0 normally). */
+  missingImages: number;
+  /** Fields the AI says it wrote in another language than asked (to reread). */
+  unsure: TranslateField[];
 }
+
+export type TranslateActionResult =
+  { ok: true; fields: TranslateResult } | { ok: false; error: string };
 
 /** A French message for the team. */
 export class BlogTranslateError extends Error {}
@@ -72,62 +92,65 @@ export function restoreImages(html: string, sources: string[]): { html: string; 
 export interface TranslateConfig {
   url: string;
   key: string;
+  /** Name of the header the workflow's Header Auth checks. */
+  header: string;
 }
 
-/** The workflow's address and key from .env, or null when translation is not set up. */
+/** The workflow's address, key and header name from .env, or null when not set up. */
 export function translateConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): TranslateConfig | null {
   const url = env.BLOG_TRANSLATE_URL?.trim();
   const key = env.BLOG_TRANSLATE_KEY?.trim();
-  return url && key ? { url, key } : null;
+  const header = env.BLOG_TRANSLATE_HEADER?.trim() || "X-Studio-Key";
+  return url && key ? { url, key, header } : null;
 }
 
 const isString = (value: unknown): value is string => typeof value === "string";
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Checks the workflow's answer: four fields of the right types, a non-empty title. */
-function readAnswer(answer: unknown): TranslatedFields {
-  // n8n's "Respond to Webhook" may wrap the object in a one-item list.
-  const body = Array.isArray(answer) && answer.length === 1 ? answer[0] : answer;
-  if (typeof body === "object" && body !== null) {
-    const { title, description, labels, content } = body as Record<string, unknown>;
-    if (
-      isString(title) &&
-      title.trim() &&
-      isString(description) &&
-      isString(content) &&
-      Array.isArray(labels) &&
-      labels.every(isString)
-    ) {
-      return { title: title.trim(), description: description.trim(), labels, content };
-    }
-  }
-  throw new BlogTranslateError(
-    "La traduction a renvoyé une réponse incomplète : réessayez, ou vérifiez le workflow n8n.",
-  );
+/** How the workflow names the language it wrote in. */
+const LANGUAGES: Record<string, BlogLocale> = {
+  english: "en",
+  en: "en",
+  anglais: "en",
+  french: "fr",
+  fr: "fr",
+  français: "fr",
+  francais: "fr",
+};
+
+const INCOMPLETE =
+  "La traduction a renvoyé une réponse incomplète : réessayez, ou vérifiez le workflow n8n.";
+
+/**
+ * The workflow's answer, however n8n wraps it: { language, output }, { output: { language,
+ * output } }, or a one-item list of either. `locale` is null when the language is not given.
+ */
+export function readTranslation(answer: unknown): { text: string; locale: BlogLocale | null } {
+  let body = Array.isArray(answer) && answer.length === 1 ? answer[0] : answer;
+  if (isObject(body) && isObject(body.output)) body = body.output;
+  if (!isObject(body) || !isString(body.output)) throw new BlogTranslateError(INCOMPLETE);
+  const language = isString(body.language) ? body.language.trim().toLowerCase() : "";
+  return {
+    // Some models start with "Detected language: English" before the text.
+    text: body.output.replace(/^\s*detected language\s*:[^\n]*\n+/i, "").trim(),
+    locale: LANGUAGES[language] ?? null,
+  };
 }
 
-export interface TranslateResult extends TranslatedFields {
-  /** Images of the original that the translation lost (0 normally). */
-  missingImages: number;
-}
-
-export type TranslateActionResult =
-  { ok: true; fields: TranslateResult } | { ok: false; error: string };
-
-/** Translates one version through n8n. Throws BlogTranslateError with a French message. */
-export async function translateBlogVersion(
-  input: Omit<TranslateRequest, "version" | "content"> & { content: string },
+/** One text through the workflow. Throws BlogTranslateError with a French message. */
+export async function translateText(
+  request: TranslateTextRequest,
   config: TranslateConfig,
   deps: { fetch?: typeof fetch; timeoutMs?: number } = {},
-): Promise<TranslateResult> {
-  const { html, sources } = protectImages(input.content);
-  const request: TranslateRequest = { version: 1, ...input, content: html };
+): Promise<{ text: string; locale: BlogLocale | null }> {
   let response: Response;
   try {
     response = await (deps.fetch ?? fetch)(config.url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Studio-Key": config.key },
+      headers: { "Content-Type": "application/json", [config.header]: config.key },
       body: JSON.stringify(request),
       signal: AbortSignal.timeout(deps.timeoutMs ?? TRANSLATE_TIMEOUT_MS),
     });
@@ -152,18 +175,59 @@ export async function translateBlogVersion(
       `Le service de traduction a échoué (${response.status}) : réessayez.`,
     );
   }
-  const answer = readAnswer(await response.json().catch(() => null));
-  const restored = restoreImages(answer.content, sources);
+  return readTranslation(await response.json().catch(() => null));
+}
+
+/**
+ * Translates one version: its fields in parallel calls (empty ones are not sent), labels together
+ * as "a, b, c", content with its images as markers. Throws BlogTranslateError.
+ */
+export async function translateBlogVersion(
+  input: TranslateInput,
+  config: TranslateConfig,
+  deps: { fetch?: typeof fetch; timeoutMs?: number } = {},
+): Promise<TranslateResult> {
+  const { html, sources } = protectImages(input.content);
+  const labels = input.labels.map((label) => label.trim()).filter(Boolean);
+  const texts: Record<TranslateField, string> = {
+    title: input.title.trim(),
+    description: input.description.trim(),
+    labels: labels.join(", "),
+    content: html.trim(),
+  };
+  const fields = Object.keys(texts) as TranslateField[];
+  const answers = await Promise.all(
+    fields.map((field) =>
+      texts[field]
+        ? translateText({ text: texts[field], from: input.from, to: input.to }, config, deps)
+        : null,
+    ),
+  );
+  const out = Object.fromEntries(fields.map((field, i) => [field, answers[i]])) as Record<
+    TranslateField,
+    { text: string; locale: BlogLocale | null } | null
+  >;
+  if (!out.title?.text) throw new BlogTranslateError(INCOMPLETE);
+
+  const restored = restoreImages(out.content?.text ?? "", sources);
   return {
-    ...answer,
-    labels: answer.labels.map((label) => label.trim()).filter(Boolean),
+    title: out.title.text,
+    description: out.description?.text ?? "",
+    labels: (out.labels?.text ?? "")
+      .split(",")
+      .map((label) => label.trim())
+      .filter(Boolean),
     content: restored.html,
     missingImages: restored.missing,
+    unsure: fields.filter((field) => {
+      const locale = out[field]?.locale;
+      return Boolean(locale && locale !== input.to);
+    }),
   };
 }
 
 /** Checks a translation request from the browser (shape only); null when it is not one. */
-export function readTranslateInput(input: unknown): Omit<TranslateRequest, "version"> | null {
+export function readTranslateInput(input: unknown): TranslateInput | null {
   if (typeof input !== "object" || input === null) return null;
   const v = input as Record<string, unknown>;
   if (!isBlogSite(v.site) || !isBlogLocale(v.from) || !isBlogLocale(v.to) || v.from === v.to) {
