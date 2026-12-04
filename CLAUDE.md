@@ -131,7 +131,7 @@ Decisions taken for Module 1:
   links, h1→h2, h4–h6→h3, trailing empty paragraphs dropped; `textToHtml` for n8n's text;
   `readTime` 200 words a minute, "min de lecture" / "min read"), `lib/blog/editor.ts`
   (`getBlogPostGroup`; `saveBlogPostDraft`: one transaction, `FOR UPDATE`, a post keeps its site,
-  published versions refused, `updated_at` must match what the editor loaded, `freeSlug` makes each
+  published versions refused (from B7: their changes go to `pending`), `updated_at` must match what the editor loaded, `freeSlug` makes each
   slug from the title (numbered when taken), then UPDATE / INSERT drafts by VIP Group with
   `content_format = 'html'`; a save that loses a race on a unique key is tried again, 3 tries in
   all; returns each version's id and `updated_at` so the editor saves again without reloading). `app/blogs/actions.ts` (`saveBlogDraftAction` checks again). Components:
@@ -186,9 +186,9 @@ Decisions taken for Module 1:
   `translateBlogVersion` (empty fields not sent; labels split back on commas; `unsure` lists the
   fields whose `language` is not the one asked), `translateConfigFromEnv`, `readTranslateInput`),
   `translateBlogVersionAction` in `app/blogs/actions.ts`. Editor: in a missing version's tab
-  "Traduire depuis la version …" (primary) beside "Ajouter la version …"; in an editable version
-  "Retraduire depuis la version …" after `confirm()`; offered only when set up, when the other
-  version has a title and when the target is not online; the result fills the version (date from
+  "Traduire depuis la version …" (primary) beside "Ajouter la version …"; in an existing version
+  "Retraduire depuis la version …" after `confirm()`; offered only when set up and when the other
+  version has a title (from B7 also into an online version); the result fills the version (date from
   the source when new), bumps `revision` so Tiptap starts afresh, and is not saved; status
   "Traduction en cours…" (save off meanwhile), then "Traduction prête : relisez-la, puis
   enregistrez." or "Traduction prête. À vérifier : …" (fields in another language, lost images).
@@ -196,6 +196,36 @@ Decisions taken for Module 1:
   (header checked, one call per field, markers only, images back with translated alt, draft
   saved). Checked against the real workflow's definition and its 10:24 run (n8n MCP): body.text in,
   `{ output: { language, output } }` out of the agent, `{ language, output }` sent back.
+- Done in B7 (decisions: 1b, changes to an online version stay hidden until "Publier" again;
+  2a, preview inside the studio; a post is deleted with its images; publishing needs title,
+  description and text; "Supprimer l’article" only when nothing is online; "Supprimer cette
+  version" for a draft version). Migration 3: `pending jsonb` (`BlogPendingChanges` in
+  `packages/shared`: title, description, labels, content, date, readTime, coverImage), never read
+  by the sites. `saveBlogPostDraft` writes an online version's changes to `pending` (null when they
+  equal what is online, title and description compared trimmed) and returns `pending` per version;
+  a draft keeps its slug once `published_at` is set. `lib/blog/publish.ts` (one transaction each,
+  rows `FOR UPDATE`, `updated_at` checked): `publishBlogVersions` (draft → published,
+  `published_at = now()`; online + pending → pending applied; `publishProblems` refuses all if a
+  version lacks title, description or text), `unpublishBlogVersion` (→ draft, pending applied),
+  `discardBlogChanges`, `deleteBlogVersion` (drafts only), `deleteBlogPost` (refused while online);
+  deletions remove the rows first, then the images no other row uses (`removeBlogImages`, R2
+  errors only logged). `lib/blog/editor-view.ts` (`EditorPost` / `EditorVersion` with
+  `hasPending`, `shownVersion` = pending or row, `toEditorPost`, `BlogEditorResult`,
+  `BlogEditorActions`). Actions in `app/blogs/actions.ts` (passed as `blogEditorActions`):
+  `publishBlogPostAction` (with unsaved changes: check, `draftPublishProblems`, save, publish;
+  else the loaded refs), unpublish, discard, delete version, delete post; each answers with the
+  post as it now is (null once deleted). Editor: "Enregistrer" (secondary), "Publier…" (window
+  with a checkbox per version; online without changes ticked and disabled; the open tab ticked),
+  "Aperçu" (`/blogs/<id>/apercu/<locale>`, new tab, off while unsaved), banner on an online
+  version ("En ligne sur …", "Annuler les modifications", "Dépublier"), tabs "En ligne · modifié",
+  "Supprimer cette version" / "Supprimer l’article" (disabled with a note while online); every
+  action confirmed in a `Modal`; a reload from the server bumps `generation` (fields remount);
+  `leave` goes to `/blogs` after a delete. List: "· modifié" on versions with `pending`. Tests:
+  `blog-publish`, `blog-actions` (PostgreSQL), `blog-publish-ui` (jsdom, `showModal` stubbed),
+  `blog-editor-ui`, `blog-editor-db`, `blog-posts`, `blog-list-ui`; driven in Chromium against a
+  local copy of the table and a stand-in R2 (refused without description, publish a new post,
+  edit online + save, preview, list badge, discard, edit + publish, slug kept, delete a version,
+  unpublish, delete the post and its cover).
 
 ## Module 2 — Flipbooks (done)
 

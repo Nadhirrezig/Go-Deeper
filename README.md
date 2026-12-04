@@ -228,6 +228,8 @@ docker compose exec studio node --experimental-strip-types scripts/blog-migrate.
 
 - Both list the migrations already applied and pending, then count the posts per site, language
   and status. The password is never printed.
+- The studio needs every migration applied: after updating it, run the check and apply what is
+  pending (migration 3, the unpublished changes of online posts, came with publishing).
 - The pending migrations run in one transaction: if one fails, nothing changes. A migration waits at
   most 10 s for the table (vipvisa.tn holds it only while serving a page); run it again if it
   times out.
@@ -267,7 +269,8 @@ On the office PC it runs with Docker (above). For development, start it with `pn
 
 - **Blogs** (`/blogs`, needs `BLOG_DATABASE_URL`): the posts of the three sites, from the shared
   Neon table (see "Blog database"), one line per post with its site, source (n8n or Studio), date
-  and the status of each language version ("FR · Brouillon", "EN · En ligne"). Filters by site,
+  and the status of each language version ("FR · Brouillon", "EN · En ligne", "EN · En ligne ·
+  modifié" when saved changes are not published yet). Filters by site,
   status (a post with a draft version shows under Brouillon) and source; 50 posts per page, the
   most recently changed first. Click a title to open the post; **Nouvel article** starts one (on
   the site of the current filter).
@@ -275,11 +278,24 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   per language, **Français** and **Anglais**, each with its title, description, labels, date and
   content in a Word-like editor (bold, italic,
   underline, section titles, lists, quote, link). **Ajouter la version …** adds a missing language.
-  **Enregistrer le brouillon** saves the editable versions together as drafts, author "VIP Group";
-  the HTML is cleaned first. The post's address (slug) is made from the title, never typed: "-2",
-  "-3"… when the site already has one in that language; it follows the title until published. A version online on its site is shown read-only for now. n8n's
-  plain-text drafts open as paragraphs and are saved as HTML. Leaving with unsaved changes asks
-  first; a version changed elsewhere since it was opened is not overwritten (reload the page).
+  **Enregistrer** saves both versions together, author "VIP Group"; the HTML is cleaned first. The
+  post's address (slug) is made from the title, never typed: "-2", "-3"… when the site already has
+  one in that language; it follows the title until the version is first published, then never
+  changes (shared links keep working). n8n's plain-text drafts open as paragraphs and are saved as
+  HTML. Leaving with unsaved changes asks first; a version changed elsewhere since it was opened is
+  not overwritten (reload the page).
+- **Publishing** (post page): **Publier…** opens a window to tick the versions to put online (a
+  version online without changes is shown ticked and greyed). Unsaved changes are saved first. A
+  version needs a title, a description and some text to go online; otherwise nothing is saved and
+  the missing fields are shown. A version online can still be edited: **Enregistrer** keeps its
+  changes apart ("En ligne · modifié"), the site goes on showing the published text until
+  **Publier…** again; **Annuler les modifications** goes back to what is online. **Dépublier**
+  takes a version off its site (it becomes a draft again, with its changes). **Aperçu** opens the
+  saved version in a new tab as the site will show it (its unpublished changes included).
+  **Supprimer cette version** deletes a draft version when the post has two; **Supprimer
+  l’article** deletes the post, all its versions and the images only it used (from its site's
+  bucket), and is refused while a version is online. Every one of these asks first. vipvisa.tn
+  shows a change at once; GO Experience and VIP Destinations show their posts from B9 / B10.
 - **Images** (post page): **Image de couverture** (shown at the top of the post, on its card and in
   shared links) and **Image** in the editor's toolbar, which also asks for a one-line description;
   an image file can also be dropped or pasted into the text. JPG, PNG, WebP, GIF or AVIF, 10 MB at
@@ -291,8 +307,9 @@ On the office PC it runs with Docker (above). For development, start it with `pn
 - **Translation** (post page, needs `BLOG_TRANSLATE_URL` and `BLOG_TRANSLATE_KEY`): in the tab of a
   missing language, **Traduire depuis la version …** fills it with an AI translation of the other
   version (title, description, labels, text, image descriptions; the images stay); in an existing
-  draft, **Retraduire depuis la version …** replaces it after a confirmation. Nothing is saved until
-  **Enregistrer le brouillon**. The translation is done by an n8n workflow:
+  version, **Retraduire depuis la version …** replaces it after a confirmation (an online one stays
+  as it is on the site until **Publier…**). Nothing is saved until **Enregistrer**. The translation
+  is done by an n8n workflow:
   [docs/blog-translation-n8n.md](docs/blog-translation-n8n.md).
 
 Books converted with `pnpm convert` appear in "Général" the next time the studio starts. A
