@@ -1,0 +1,209 @@
+Edit this workflow, "VIP VISA – Daily AI Blog Post (7 PM)". From now on it saves the day's post as drafts (English + French) in our blog database instead of publishing it through vipvisa.tn's API. Keep every node I do not mention exactly as it is (the 7 PM schedule, "Code in JavaScript", "Parse & Summarize Headlines", "AI Agent – Generate Blog Post", "Validate Blog Post Format"). Do not add any other node (no email, no IF, no Set).
+
+1. Delete these nodes: "POST to Blog API", "Log Result", "Published Successfully?", "Success ✅", "Error ❌", "Send a message".
+
+2. Node "Fetch Today's Visa News" (HTTP Request): delete the query parameter "apiKey" and keep the others (q, language, sortBy, pageSize). Set Authentication to "Generic Credential Type", Generic Auth Type "Header Auth", credential "NewsAPI".
+
+3. After "Validate Blog Post Format", add these four nodes as one chain:
+   Validate Blog Post Format → Prepare translation → Translate to French → Build drafts → Save drafts to Neon
+
+   a. "Prepare translation": Code node, language JavaScript, mode "Run Once for All Items". Use this code exactly, without changing it:
+
+```javascript
+// "Prepare translation" (Code node, Run Once for All Items).
+// The English post as four texts for the translation workflow, which translates one text at a
+// time. The article's paragraphs go as <p>…</p> so the translation keeps them apart.
+const post = $("Validate Blog Post Format").first().json.validatedPost;
+const escapeHtml = (text) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const paragraphs = String(post.content || "")
+  .split(/\n\s*\n/)
+  .map((paragraph) => paragraph.trim())
+  .filter(Boolean);
+
+return [
+  { json: { field: "title", text: String(post.title || "") } },
+  { json: { field: "description", text: String(post.description || "") } },
+  { json: { field: "labels", text: (post.labels || []).join(", ") } },
+  {
+    json: {
+      field: "content",
+      text: paragraphs.map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`).join(""),
+    },
+  },
+].filter((item) => item.json.text.trim());
+```
+
+   b. "Translate to French": HTTP Request node.
+      - Method: POST
+      - URL: https://maxy08.app.n8n.cloud/webhook/translate
+      - Authentication: "Generic Credential Type", Generic Auth Type "Header Auth", credential "X-Studio-Key"
+      - Send Body: on, Body Content Type "JSON", Specify Body "Using Fields Below", three fields:
+        text = {{ $json.text }}
+        from = en
+        to = fr
+      - Options → Timeout: 120000
+      - Settings: Retry On Fail on, Max Tries 2, Wait Between Tries 5000 ms; On Error "Continue" (regular output), so that a failed translation still reaches "Build drafts".
+
+   c. "Build drafts": Code node, language JavaScript, mode "Run Once for All Items". Use this code exactly, without changing it:
+
+```javascript
+// "Build drafts" (Code node, Run Once for All Items).
+// The English post and its French translation as the two drafts the studio expects: slug base
+// and reading time made as the studio makes them. The French version is left out when its title
+// or text could not be translated; the team then translates it in the studio.
+const post = $("Validate Blog Post Format").first().json.validatedPost;
+
+const clip = (text, max) =>
+  String(text || "")
+    .trim()
+    .slice(0, max)
+    .trim();
+const paragraphsOf = (text) =>
+  String(text || "")
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
+    .join("\n\n");
+const labelsOf = (labels) =>
+  labels
+    .map((label) => clip(label, 50))
+    .filter(Boolean)
+    .slice(0, 10);
+// The studio's slug rule: lowercase without accents, 110 characters at most, "article" if empty.
+const slugBase = (title) =>
+  String(title)
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 110)
+    .replace(/-+$/, "") || "article";
+// The studio's reading time: 200 words a minute, 1 at least.
+const readTime = (text, locale) => {
+  const minutes = Math.max(1, Math.ceil(text.split(/\s+/).filter(Boolean).length / 200));
+  return locale === "fr" ? `${minutes} min de lecture` : `${minutes} min read`;
+};
+const isDay = (day) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+  !Number.isNaN(Date.parse(`${day}T00:00:00Z`)) &&
+  new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
+
+// The translation workflow answers { language, output }, also as { output: {…} } or [ {…} ].
+function readAnswer(answer) {
+  let value = Array.isArray(answer) ? answer[0] : answer;
+  if (value && typeof value.output === "object" && value.output !== null) value = value.output;
+  if (!value || typeof value.output !== "string" || value.error) return null;
+  return {
+    language: String(value.language || "")
+      .trim()
+      .toLowerCase(),
+    output: value.output.replace(/^\s*detected language\s*:[^\n]*\n+/i, "").trim(),
+  };
+}
+// The translated article back to plain paragraphs (n8n's posts are text, never HTML).
+const htmlToText = (html) =>
+  paragraphsOf(
+    html
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|h[1-6]|li|blockquote|div)>/gi, "\n\n")
+      .replace(/<[^>]*>/g, "")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, "&"),
+  );
+
+const enTitle = clip(post.title, 200);
+const enContent = paragraphsOf(post.content);
+const versions = {
+  en: {
+    title: enTitle,
+    description: clip(post.description, 500),
+    labels: labelsOf(post.labels || []),
+    content: enContent,
+    readTime: readTime(enContent, "en"),
+    slugBase: slugBase(enTitle),
+  },
+};
+
+// Each answer is traced back to the text it translates (an error answer too).
+const french = {};
+$input.all().forEach((item, index) => {
+  const field = $("Prepare translation").itemMatching(index).json.field;
+  const answer = readAnswer(item.json);
+  if (answer && answer.output && !french[field]) french[field] = answer;
+});
+const english = (field) => ["en", "english", "anglais"].includes(french[field]?.language);
+let frenchNote = "added";
+if (!french.title || !french.content)
+  frenchNote = "skipped: the title or the text was not translated";
+else if (english("title") || english("content"))
+  frenchNote = "skipped: the translation came back in English";
+else {
+  const frTitle = clip(french.title.output, 200);
+  const frContent = htmlToText(french.content.output);
+  if (!frTitle || !frContent) frenchNote = "skipped: the translation came back empty";
+  else
+    versions.fr = {
+      title: frTitle,
+      description: clip(french.description?.output, 500),
+      labels: labelsOf((french.labels?.output || "").split(",")),
+      content: frContent,
+      readTime: readTime(frContent, "fr"),
+      slugBase: slugBase(frTitle),
+    };
+}
+
+const today = new Date().toISOString().slice(0, 10);
+return [
+  {
+    json: {
+      draft: { date: isDay(String(post.date)) ? post.date : today, versions },
+      french: frenchNote,
+    },
+  },
+];
+```
+
+   d. "Save drafts to Neon": Postgres node, operation "Execute Query", credential "VIP VISA Blog (Neon)".
+      - Query: this SQL exactly, without changing it:
+
+```sql
+-- "Save drafts to Neon" (Postgres node, Execute Query; its one query parameter is the draft as JSON).
+-- One post (one group_id) with a draft row per language, as n8n's plain text. Each slug is the
+-- first free one of its site and language: the base, then base-2, base-3…
+WITH input AS (
+  SELECT CAST($1 AS jsonb) AS draft, gen_random_uuid() AS group_id
+),
+versions AS (
+  SELECT input.group_id, v.key AS locale, v.value AS f, CAST(input.draft ->> 'date' AS date) AS day
+  FROM input, jsonb_each(input.draft -> 'versions') AS v
+)
+INSERT INTO blog_posts
+  (id, group_id, site, locale, status, source, content_format, slug,
+   title, description, labels, content, author, date, read_time)
+SELECT gen_random_uuid(), versions.group_id, 'vipvisa', versions.locale, 'draft', 'n8n', 'text',
+  (SELECT candidate.slug
+     FROM (SELECT versions.f ->> 'slugBase' AS slug, 1 AS n
+           UNION ALL
+           SELECT (versions.f ->> 'slugBase') || '-' || g, g FROM generate_series(2, 1000) AS g
+          ) AS candidate
+    WHERE NOT EXISTS (SELECT 1 FROM blog_posts AS taken
+                       WHERE taken.site = 'vipvisa' AND taken.locale = versions.locale
+                         AND taken.slug = candidate.slug)
+    ORDER BY candidate.n
+    LIMIT 1),
+  versions.f ->> 'title', versions.f ->> 'description', versions.f -> 'labels',
+  versions.f ->> 'content', 'VIP VISA Editorial', versions.day, versions.f ->> 'readTime'
+FROM versions
+RETURNING group_id, locale, slug, title;
+```
+
+      - Options → Query Parameters: {{ JSON.stringify($json.draft) }}
+      - Settings: Retry On Fail on, Max Tries 3, Wait Between Tries 5000 ms; On Error "Stop Workflow".
+
+4. When you are done, list the nodes of the workflow in order, and the credential used by "Fetch Today's Visa News", "Translate to French" and "Save drafts to Neon".
