@@ -288,6 +288,12 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   same R2 token as the flipbooks. Each site shows it at `/api/r2/blog/<id>.webp`; the studio
   shows it at `/blog-media/<site>/<id>.webp`. Once an image is sent for a new post, its site is
   fixed. Images copied from other websites are not kept.
+- **Translation** (post page, needs `BLOG_TRANSLATE_URL` and `BLOG_TRANSLATE_KEY`): in the tab of a
+  missing language, **Traduire depuis la version …** fills it with an AI translation of the other
+  version (title, description, labels, text, image descriptions; the images stay); in an existing
+  draft, **Retraduire depuis la version …** replaces it after a confirmation. Nothing is saved until
+  **Enregistrer le brouillon**. The translation is done by an n8n workflow:
+  [docs/blog-translation-n8n.md](docs/blog-translation-n8n.md).
 
 Books converted with `pnpm convert` appear in "Général" the next time the studio starts. A
 conversion cut short by stopping the studio is shown as "Conversion interrompue".
@@ -310,6 +316,7 @@ finish).
 | `POSTGRES_PASSWORD`                                              | none (required by Docker)        | Password of the studio's PostgreSQL database              |
 | `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` or `DATABASE_URL` | none                             | Outside Docker: use PostgreSQL instead of library.json    |
 | `BLOG_DATABASE_URL`                                              | none                             | The shared blog table (vipvisa's Neon database)           |
+| `BLOG_TRANSLATE_URL`, `BLOG_TRANSLATE_KEY`                       | none                             | n8n translation workflow and its key (no button without)  |
 
 Set them in `.env` (see `.env.example`).
 

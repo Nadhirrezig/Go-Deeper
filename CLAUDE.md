@@ -41,7 +41,7 @@ studio ──create / edit / publish──▶ blog_posts (vipvisa's Neon databas
 | B5a | vipvisa | `/api/r2` serves `blog/<uuid>.webp` from the private `vipvisa` bucket; cover image on cards, post pages and link previews |
 | ‖ | Nadhir | R2 read token on `vipvisa` + its keys in vipvisa's Vercel; the studio's token also writes `vipvisa` |
 | B5b | Go-Deeper | Images in the editor (upload, WebP ≤ 1600 px, 10 MB max) and the cover image, into the post's site bucket |
-| B6 | Go-Deeper | AI translation FR ↔ EN |
+| B6 | Go-Deeper + n8n | AI translation FR ↔ EN through an n8n workflow (Nadhir builds it: docs/blog-translation-n8n.md) |
 | B7 | Go-Deeper | Publish / unpublish / delete, preview |
 | B8 | n8n | The VIP VISA workflow writes a draft to `blog_posts` instead of calling vipvisa's API; its keys move to n8n credentials |
 | B9 | goexperience | `/[locale]/blog` and `/[locale]/blog/[slug]` read the published `goexperience` posts |
@@ -172,6 +172,21 @@ Decisions taken for Module 1:
   stand-in R2 shared by the studio and a local vipvisa: cover 3000 px JPEG → 1600 px WebP, toolbar
   image with its description, a dropped file, save, reload, then the post on vipvisa (cover on the
   card and the page, images in the text, `og:image`), all through each side's own route.
+- **Translation (B6):** done by an n8n workflow (decision: n8n, not an AI SDK in the studio), called
+  from a Server Action with `BLOG_TRANSLATE_URL` + header `X-Studio-Key: BLOG_TRANSLATE_KEY`;
+  contract and workflow in `docs/blog-translation-n8n.md`. Images never reach the AI.
+- Done in B6: `lib/blog/translate.ts` (`protectImages` → `<img data-image="N" alt>` markers,
+  `restoreImages` (unknown or repeated markers and other images dropped, lost ones counted),
+  `translateBlogVersion`: POST, 120 s timeout, French messages for 401/403, 404, other errors,
+  network, timeout, incomplete answers; accepts n8n's one-item list; `translateConfigFromEnv`,
+  `readTranslateInput`), `translateBlogVersionAction` in `app/blogs/actions.ts`. Editor: in a
+  missing version's tab "Traduire depuis la version …" (primary) beside "Ajouter la version …"; in
+  an editable version "Retraduire depuis la version …" after `confirm()`; offered only when set up,
+  when the other version has a title and when the target is not online; the result fills the
+  version (date from the source when new), bumps `revision` so Tiptap starts afresh, and is not
+  saved; status "Traduction en cours…" (save off meanwhile), then "Traduction prête : relisez-la,
+  puis enregistrez." Tests: `blog-translate`, `blog-editor-ui`; driven in Chromium with a stand-in
+  n8n (key checked, markers only received, both images back with translated alt, saved as draft).
 
 ## Module 2 — Flipbooks (done)
 
