@@ -8,7 +8,7 @@ content. It then fills the other version with the answers. Nothing is saved unti
 
 ## Contract
 
-Each call: `POST <BLOG_TRANSLATE_URL>`, header `<BLOG_TRANSLATE_HEADER>: <BLOG_TRANSLATE_KEY>`,
+Each call: `POST <BLOG_TRANSLATE_URL>`, header `X-Studio-Key: <BLOG_TRANSLATE_KEY>`,
 JSON body:
 
 ```json
@@ -39,8 +39,8 @@ Answer: HTTP 200 with JSON. The studio reads any of these shapes:
 
 ## The workflow (as built: Webhook → AI Agent → Respond with JSON)
 
-1. **Webhook:** POST, path `translate`, Authentication **Header Auth**, Respond **Using 'Respond to
-   Webhook' Node**.
+1. **Webhook:** POST, path `translate`, Authentication **Header Auth** (credential Name
+   `X-Studio-Key`, Value = the key), Respond **Using 'Respond to Webhook' Node**.
 2. **AI Agent:** prompt (user message) `{{ $json.body.text }}`, with an **OpenAI Chat Model** and a
    **JSON Output Parser** (example `{"language": "english", "output": "The translated text"}`).
 3. **Respond with JSON:** `{{ JSON.stringify({ language: $json.output.language, output: $json.output.output }) }}`.
@@ -75,8 +75,8 @@ Add to the repo's `.env`, then restart the studio:
 ```
 BLOG_TRANSLATE_URL=<the workflow's Production URL>
 BLOG_TRANSLATE_KEY=<the Value of the Header Auth credential>
-BLOG_TRANSLATE_HEADER=<the Name of the Header Auth credential>
 ```
 
-`BLOG_TRANSLATE_HEADER` defaults to `X-Studio-Key`. Without the URL and the key, the translate
-buttons do not show.
+The Header Auth credential's **Name** must be `X-Studio-Key` (the header the studio sends; a name
+with dashes, since some servers drop headers named with underscores). Without the URL and the key,
+the translate buttons do not show.

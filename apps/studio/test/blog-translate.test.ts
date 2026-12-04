@@ -49,11 +49,7 @@ const input = {
   labels: ["Schengen", " Guide "],
   content: `<h2>Documents</h2><img src="${A}" alt="Carte">`,
 };
-const config = {
-  url: "https://n8n.example/webhook/translate",
-  key: "k3y",
-  header: "BLOG_TRANSLATE_KEY",
-};
+const config = { url: "https://n8n.example/webhook/translate", key: "k3y" };
 
 type Fetch = typeof globalThis.fetch;
 /** A stand-in for the workflow: answers each text from `answers`, as the Respond node does. */
@@ -114,7 +110,7 @@ describe("translateBlogVersion", () => {
     expect(fetch).toHaveBeenCalledTimes(4);
     for (const [url, init] of fetch.mock.calls) {
       expect(url).toBe(config.url);
-      expect(new Headers(init!.headers).get("BLOG_TRANSLATE_KEY")).toBe("k3y");
+      expect(new Headers(init!.headers).get("X-Studio-Key")).toBe("k3y");
       expect(JSON.parse(init!.body as string)).toMatchObject({ from: "fr", to: "en" });
     }
     // The AI never sees an image address.
@@ -208,17 +204,11 @@ describe("translateText", () => {
 });
 
 describe("translateConfigFromEnv / readTranslateInput", () => {
-  it("needs the address and the key; the header name defaults to X-Studio-Key", () => {
+  it("needs both the address and the key", () => {
     expect(translateConfigFromEnv({ BLOG_TRANSLATE_URL: config.url })).toBeNull();
+    expect(translateConfigFromEnv({ BLOG_TRANSLATE_KEY: "k3y" })).toBeNull();
     expect(
       translateConfigFromEnv({ BLOG_TRANSLATE_URL: ` ${config.url} `, BLOG_TRANSLATE_KEY: "k3y" }),
-    ).toEqual({ url: config.url, key: "k3y", header: "X-Studio-Key" });
-    expect(
-      translateConfigFromEnv({
-        BLOG_TRANSLATE_URL: config.url,
-        BLOG_TRANSLATE_KEY: "k3y",
-        BLOG_TRANSLATE_HEADER: "BLOG_TRANSLATE_KEY",
-      }),
     ).toEqual(config);
   });
 

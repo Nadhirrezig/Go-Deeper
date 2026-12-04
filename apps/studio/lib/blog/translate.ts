@@ -5,7 +5,7 @@ import type { BlogLocale, BlogSite } from "@vipgroup/shared";
  * AI translation of one version of a post (B6), done by an n8n workflow that translates one text
  * at a time (docs/blog-translation-n8n.md). The studio sends each field (title, description,
  * labels, content) in its own call, all at once:
- *   POST BLOG_TRANSLATE_URL, header `<BLOG_TRANSLATE_HEADER>: <BLOG_TRANSLATE_KEY>`,
+ *   POST BLOG_TRANSLATE_URL, header `X-Studio-Key: <BLOG_TRANSLATE_KEY>`,
  *   body { "text": "…", "from": "fr", "to": "en" }
  * and reads { "language": "english", "output": "…" }, however n8n wraps it. Images never reach the
  * AI: each <img> is sent as a marker (<img data-image="1" alt="…">) and put back from the markers
@@ -89,21 +89,24 @@ export function restoreImages(html: string, sources: string[]): { html: string; 
   return { html: restored, missing: sources.length - seen.size };
 }
 
+/**
+ * The header the key travels in: the Name of the workflow's Header Auth credential (its Value is
+ * BLOG_TRANSLATE_KEY). Dashes, not underscores: some servers drop headers named with "_".
+ */
+export const TRANSLATE_HEADER = "X-Studio-Key";
+
 export interface TranslateConfig {
   url: string;
   key: string;
-  /** Name of the header the workflow's Header Auth checks. */
-  header: string;
 }
 
-/** The workflow's address, key and header name from .env, or null when not set up. */
+/** The workflow's address and key from .env, or null when translation is not set up. */
 export function translateConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): TranslateConfig | null {
   const url = env.BLOG_TRANSLATE_URL?.trim();
   const key = env.BLOG_TRANSLATE_KEY?.trim();
-  const header = env.BLOG_TRANSLATE_HEADER?.trim() || "X-Studio-Key";
-  return url && key ? { url, key, header } : null;
+  return url && key ? { url, key } : null;
 }
 
 const isString = (value: unknown): value is string => typeof value === "string";
@@ -150,7 +153,7 @@ export async function translateText(
   try {
     response = await (deps.fetch ?? fetch)(config.url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", [config.header]: config.key },
+      headers: { "Content-Type": "application/json", [TRANSLATE_HEADER]: config.key },
       body: JSON.stringify(request),
       signal: AbortSignal.timeout(deps.timeoutMs ?? TRANSLATE_TIMEOUT_MS),
     });

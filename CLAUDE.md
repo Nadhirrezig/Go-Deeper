@@ -174,7 +174,7 @@ Decisions taken for Module 1:
   card and the page, images in the text, `og:image`), all through each side's own route.
 - **Translation (B6):** done by Nadhir's n8n workflow (decision: n8n, not an AI SDK in the studio),
   which translates **one text at a time**: `POST BLOG_TRANSLATE_URL` with `{ text, from, to }` and
-  the header `BLOG_TRANSLATE_HEADER: BLOG_TRANSLATE_KEY` (default header `X-Studio-Key`), answering
+  the header `X-Studio-Key: BLOG_TRANSLATE_KEY` (the Header Auth credential's Name and Value), answering
   `{ language, output }` (also wrapped as `{ output: {…} }` or a one-item list). The studio sends
   title, description, labels ("a, b, c") and content in parallel calls. Contract and the
   recommended prompt rules in `docs/blog-translation-n8n.md`. Images never reach the AI.
