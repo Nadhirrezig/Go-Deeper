@@ -49,6 +49,8 @@ interface FormVersion extends Omit<EditorVersion, "labels"> {
 
 const LOCALES: BlogLocale[] = ["fr", "en"];
 const LOCALE_NAMES: Record<BlogLocale, string> = { fr: "Français", en: "Anglais" };
+/** "Cet article n’existe pas encore en français", "Traduire en anglais". */
+const LANGUAGE_WORDS: Record<BlogLocale, string> = { fr: "français", en: "anglais" };
 
 const FIELD_NAMES: Record<TranslateField, string> = {
   title: "le titre",
@@ -448,6 +450,35 @@ export function BlogEditor({
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {current ? (
           <>
+            {!versions[other(tab)] && (
+              // A post in one language only: say so, and offer the other one right here.
+              <div className="glass mb-4 flex flex-col items-start gap-3 rounded-2xl p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+                <p>Cet article n’existe pas encore en {LANGUAGE_WORDS[other(tab)]}.</p>
+                <div className="flex flex-wrap gap-2">
+                  {canTranslateInto(other(tab)) && (
+                    <button
+                      type="button"
+                      className={buttonClass.primary}
+                      disabled={translating !== null}
+                      onClick={() => void translateInto(other(tab))}
+                    >
+                      Traduire en {LANGUAGE_WORDS[other(tab)]}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={buttonClass.secondary}
+                    disabled={translating !== null}
+                    onClick={() => {
+                      addVersion(other(tab));
+                      setTab(other(tab));
+                    }}
+                  >
+                    Écrire {versionName(other(tab))}
+                  </button>
+                </div>
+              </div>
+            )}
             {canTranslateInto(tab) && (
               <div className="mb-4">
                 <button

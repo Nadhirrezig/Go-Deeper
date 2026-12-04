@@ -371,6 +371,37 @@ describe("BlogEditor: translation", () => {
     );
   });
 
+  it("offers the missing language on the open tab, without looking for it", async () => {
+    const user = userEvent.setup();
+    const online: EditorPost = {
+      groupId: "g-7",
+      site: "vipvisa",
+      versions: { en: { ...french.versions.fr!, id: "row-en", locale: "en", published: true } },
+    };
+    render(<BlogEditor post={online} save={okSave()} translate={translated} />);
+
+    // An n8n post opens on its English tab: the French one is offered there.
+    expect(screen.getByText("Cet article n’existe pas encore en français.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Traduire en français" }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /Français/ }).getAttribute("aria-selected")).toBe(
+        "true",
+      ),
+    );
+    expect(translated).toHaveBeenCalledWith(expect.objectContaining({ from: "en", to: "fr" }));
+    expect((screen.getByLabelText("Titre") as HTMLInputElement).value).toBe("Visa guide");
+    expect(screen.queryByText(/n’existe pas encore/)).toBeNull();
+  });
+
+  it("can also start the other language empty from the open tab", async () => {
+    const user = userEvent.setup();
+    render(<BlogEditor post={french} save={okSave()} />);
+    expect(screen.queryByRole("button", { name: /Traduire/ })).toBeNull(); // not set up
+    await user.click(screen.getByRole("button", { name: "Écrire la version anglaise" }));
+    expect(screen.getByRole("tab", { name: /Anglais/ }).getAttribute("aria-selected")).toBe("true");
+    expect((screen.getByLabelText("Titre") as HTMLInputElement).value).toBe("");
+  });
+
   it("shows why a translation failed, and changes nothing", async () => {
     const user = userEvent.setup();
     const failing = vi.fn<Translate>(async () => ({
