@@ -9,6 +9,7 @@ import {
   type BlogDraftErrors,
   type BlogField,
   type SaveBlogResult,
+  type SavedBlogVersion,
 } from "../../lib/blog/draft";
 import { BLOG_SOURCE_LABELS } from "../../lib/blog/filter";
 import { BLOG_IMAGE_TYPES, hasStudioImage } from "../../lib/blog/images";
@@ -22,6 +23,11 @@ import type { TranslateActionResult, TranslateField } from "../../lib/blog/trans
 import { buttonClass, inputClass } from "../ui/button";
 import { Modal } from "../ui/modal";
 import { RichTextEditor } from "./rich-text-editor";
+import {
+  TranslateButton,
+  translationDirection,
+  type TranslationDirection,
+} from "./translate-button";
 import { uploadImageRequest, type UploadImage } from "./upload-image";
 
 export type { EditorPost, EditorVersion } from "../../lib/blog/editor-view";
@@ -46,10 +52,15 @@ interface Confirmation {
   run: () => void;
 }
 
+type Versions = Partial<Record<BlogLocale, FormVersion>>;
+
 const LOCALES: BlogLocale[] = ["fr", "en"];
 const LOCALE_NAMES: Record<BlogLocale, string> = { fr: "Français", en: "Anglais" };
-/** "Cet article n’existe pas encore en français", "Traduire en anglais". */
-const LANGUAGE_WORDS: Record<BlogLocale, string> = { fr: "français", en: "anglais" };
+/** "Pas encore de version anglaise." */
+const VERSION_WORDS: Record<BlogLocale, string> = {
+  fr: "version française",
+  en: "version anglaise",
+};
 
 const FIELD_NAMES: Record<TranslateField, string> = {
   title: "le titre",
@@ -58,8 +69,15 @@ const FIELD_NAMES: Record<TranslateField, string> = {
   content: "le texte",
 };
 
-/** What to tell the team once a translation is in: what to check, if anything. */
-function translationNotice(missingImages: number, unsure: TranslateField[]): string {
+/**
+ * What to tell the team once a translation is saved (`online`: into an online version, so as
+ * changes the site shows after "Publier…"), and what to check, if anything.
+ */
+function translationNotice(
+  online: boolean,
+  missingImages: number,
+  unsure: TranslateField[],
+): string {
   const checks = [
     ...(unsure.length
       ? [
@@ -68,10 +86,21 @@ function translationNotice(missingImages: number, unsure: TranslateField[]): str
       : []),
     ...(missingImages > 0 ? [`${missingImages} image(s) n’ont pas suivi, ajoutez-les`] : []),
   ];
-  return checks.length
-    ? `Traduction prête. À vérifier : ${checks.join(" ; ")}. Relisez, puis enregistrez.`
-    : "Traduction prête : relisez-la, puis enregistrez.";
+  const saved = online
+    ? "Traduction enregistrée : le site l’affichera après « Publier… »."
+    : "Traduction enregistrée en brouillon : relisez-la.";
+  return checks.length ? `${saved} À vérifier : ${checks.join(" ; ")}.` : saved;
 }
+
+/** A version that holds something a replacement would lose. */
+const hasText = (version: FormVersion) =>
+  Boolean(
+    version.title.trim() ||
+    version.description.trim() ||
+    version.labels.trim() ||
+    /<img\b/i.test(version.content) ||
+    version.content.replace(/<[^>]*>/g, "").trim(),
+  );
 
 /** Today in the PC's time zone, YYYY-MM-DD. */
 const today = () => new Date().toLocaleDateString("sv-SE");
@@ -160,6 +189,12 @@ export function BlogEditor({
   const [translating, setTranslating] = useState<BlogLocale | null>(null);
   const [translateError, setTranslateError] = useState<string>();
   const coverInput = useRef<HTMLInputElement>(null);
+  // The versions as last rendered: a translation that arrives later builds on them, so what was
+  // typed meanwhile is kept.
+  const latest = useRef(versions);
+  useEffect(() => {
+    latest.current = versions;
+  });
 
   // Leaving with unsaved changes asks first.
   useEffect(() => {
@@ -242,26 +277,45 @@ export function BlogEditor({
   }
 
   /** The post as saved: every version (an online one's changes are kept apart by the server). */
-  function currentDraft() {
+  function draftOf(from: Versions) {
     return {
       groupId,
       site,
-      versions: all.map((version) => ({
-        id: version.id,
-        updatedAt: version.updatedAt,
-        locale: version.locale,
-        title: version.title,
-        description: version.description,
-        labels: version.labels.split(","),
-        date: version.date,
-        content: version.content,
-      })),
+      versions: LOCALES.flatMap((locale) => {
+        const version = from[locale];
+        return version
+          ? [
+              {
+                id: version.id,
+                updatedAt: version.updatedAt,
+                locale: version.locale,
+                title: version.title,
+                description: version.description,
+                labels: version.labels.split(","),
+                date: version.date,
+                content: version.content,
+              },
+            ]
+          : [];
+      }),
       coverImage: cover,
     };
   }
 
-  function onSave() {
-    const draft = currentDraft();
+  /** What "Enregistrer" says once saved. */
+  const savedNotice = (from: Versions) => (saved: SavedBlogVersion[]) =>
+    saved.some((version) => version.pending)
+      ? "Enregistré. Les modifications d’une version en ligne restent invisibles sur le site jusqu’à « Publier »."
+      : saved.some((version) => !from[version.locale]?.published)
+        ? "Brouillon enregistré."
+        : "Enregistré.";
+
+  /** Saves `from` (the versions on screen, or about to be), then says `noticeFor` the result. */
+  function saveVersions(
+    from: Versions,
+    noticeFor: (saved: SavedBlogVersion[]) => string = savedNotice(from),
+  ) {
+    const draft = draftOf(from);
     const checked = checkBlogDraft(draft);
     if (!checked.ok) return showErrors(checked.errors);
     startSaving(async () => {
@@ -290,15 +344,11 @@ export function BlogEditor({
         window.history.replaceState(null, "", `/blogs/${result.groupId}`);
       }
       setDirty(false);
-      setNotice(
-        result.versions.some((saved) => saved.pending)
-          ? "Enregistré. Les modifications d’une version en ligne restent invisibles sur le site jusqu’à « Publier »."
-          : result.versions.some((saved) => !versions[saved.locale]?.published)
-            ? "Brouillon enregistré."
-            : "Enregistré.",
-      );
+      setNotice(noticeFor(result.versions));
     });
   }
+
+  const onSave = () => saveVersions(versions);
 
   /** The editor as the server now has the post (after Publier, Dépublier…). */
   function reset(next: EditorPost) {
@@ -351,7 +401,7 @@ export function BlogEditor({
   function publish(locales: BlogLocale[]) {
     setChoosing(null);
     const saveFirst = dirty || !groupId || all.some((version) => !version.id);
-    const draft = currentDraft();
+    const draft = draftOf(versions);
     if (saveFirst) {
       const checked = checkBlogDraft(draft);
       if (!checked.ok) return showErrors(checked.errors);
@@ -440,29 +490,38 @@ export function BlogEditor({
   }
 
   /**
-   * Fills the `target` version with the translation of the other one (created when missing,
-   * replaced otherwise). Nothing is saved: the team rereads it first.
+   * "Traduire": when the version to fill already holds something, asks first (it is replaced),
+   * in the studio's window.
    */
-  async function translateInto(target: BlogLocale) {
-    const source = versions[target === "fr" ? "en" : "fr"];
+  function startTranslation(direction: TranslationDirection) {
+    const target = versions[direction.to];
+    if (!target || !hasText(target)) return void translateVersion(direction);
+    setConfirmation({
+      title: `Remplacer ${versionName(direction.to)} ?`,
+      text:
+        `Son titre, sa description, ses étiquettes et son texte sont remplacés par la traduction de ${versionName(direction.from)}, puis enregistrés.` +
+        (target.published ? " Le site garde l’ancien texte jusqu’à « Publier… »." : ""),
+      action: "Traduire et remplacer",
+      run: () => void translateVersion(direction),
+    });
+  }
+
+  /**
+   * Fills the `to` version with the translation of the `from` one (created when missing,
+   * replaced otherwise), shows it and saves the post: a draft stays a draft, an online version
+   * keeps what its site shows until "Publier…".
+   */
+  async function translateVersion({ from, to }: TranslationDirection) {
+    const source = versions[from];
     if (!translate || !source?.title.trim()) return;
-    const existing = versions[target];
-    if (
-      existing &&
-      !window.confirm(
-        `Remplacer le titre, la description, les étiquettes et le contenu de ${versionName(target)} par une nouvelle traduction ?`,
-      )
-    ) {
-      return;
-    }
-    setTranslating(target);
+    setTranslating(to);
     setTranslateError(undefined);
     setNotice(undefined);
     try {
       const result = await translate({
         site,
-        from: source.locale,
-        to: target,
+        from,
+        to,
         title: source.title,
         description: source.description,
         labels: source.labels
@@ -476,24 +535,30 @@ export function BlogEditor({
         return;
       }
       const { title, description, labels, content, missingImages, unsure } = result.fields;
-      setVersions((previous) => {
-        const base = previous[target] ?? emptyVersion(target, source.date);
-        return {
-          ...previous,
-          [target]: {
-            ...base,
-            title,
-            description,
-            labels: labels.join(", "),
-            content,
-            revision: base.revision + 1,
-            edited: true,
-          },
-        };
-      });
-      setTab(target);
+      const now = latest.current;
+      const base = now[to] ?? emptyVersion(to, source.date);
+      const next: Versions = {
+        ...now,
+        [to]: {
+          ...base,
+          title,
+          description,
+          labels: labels.join(", "),
+          content,
+          revision: base.revision + 1,
+          edited: true,
+        },
+      };
+      setVersions(next);
+      setTab(to);
       setDirty(true);
-      setNotice(translationNotice(missingImages, unsure));
+      saveVersions(next, (saved) =>
+        translationNotice(
+          saved.some((version) => version.locale === to && version.pending),
+          missingImages,
+          unsure,
+        ),
+      );
     } finally {
       setTranslating(null);
     }
@@ -517,9 +582,7 @@ export function BlogEditor({
   const failed = Boolean(
     errors.form || errors.versions || (imageError && !uploading) || translateError,
   );
-  /** "Traduire depuis la version …" is offered when the other version has a title. */
-  const canTranslateInto = (locale: BlogLocale) =>
-    Boolean(translate && versions[other(locale)]?.title.trim());
+  const direction = translationDirection({ fr: versions.fr?.title, en: versions.en?.title }, tab);
   const busy = saving || acting || uploading > 0 || translating !== null;
   const online = all.some((version) => version.published);
   const canDeleteVersion = Boolean(
@@ -543,7 +606,7 @@ export function BlogEditor({
             <select
               id="post-site"
               value={site}
-              disabled={siteLocked}
+              disabled={siteLocked || busy}
               aria-describedby={siteLocked ? "post-site-note" : undefined}
               onChange={(event) => {
                 setSite(event.target.value as BlogSite);
@@ -619,37 +682,49 @@ export function BlogEditor({
         </p>
       </div>
 
-      <div role="tablist" aria-label="Langue" className="flex flex-wrap gap-2">
-        {LOCALES.map((locale) => {
-          const version = versions[locale];
-          const state = !version
-            ? "—"
-            : version.published
-              ? hasChanges(version)
-                ? "En ligne · modifié"
-                : "En ligne"
-              : version.id
-                ? "Brouillon"
-                : "Nouveau";
-          return (
-            <button
-              key={locale}
-              type="button"
-              role="tab"
-              id={`tab-${locale}`}
-              aria-selected={tab === locale}
-              aria-controls={`panel-${locale}`}
-              onClick={() => setTab(locale)}
-              className={
-                "h-9 rounded-full px-4 text-sm transition " +
-                (tab === locale ? "bg-zinc-900 text-white" : "glass hover:bg-white/80")
-              }
-            >
-              {LOCALE_NAMES[locale]} · {state}
-              {errors.versions?.[locale] && <span className="ml-1 text-danger">(à corriger)</span>}
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" aria-label="Langue" className="flex flex-wrap gap-2">
+          {LOCALES.map((locale) => {
+            const version = versions[locale];
+            const state = !version
+              ? "à créer"
+              : version.published
+                ? hasChanges(version)
+                  ? "En ligne · modifié"
+                  : "En ligne"
+                : version.id
+                  ? "Brouillon"
+                  : "Nouveau";
+            return (
+              <button
+                key={locale}
+                type="button"
+                role="tab"
+                id={`tab-${locale}`}
+                aria-selected={tab === locale}
+                aria-controls={`panel-${locale}`}
+                onClick={() => setTab(locale)}
+                className={
+                  "h-9 rounded-full px-4 text-sm transition " +
+                  (tab === locale ? "bg-zinc-900 text-white" : "glass hover:bg-white/80")
+                }
+              >
+                {LOCALE_NAMES[locale]} · {state}
+                {errors.versions?.[locale] && (
+                  <span className="ml-1 text-danger">(à corriger)</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {translate && (
+          <TranslateButton
+            direction={direction}
+            translating={translating !== null}
+            disabled={busy}
+            onTranslate={startTranslation}
+          />
+        )}
       </div>
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
@@ -687,47 +762,6 @@ export function BlogEditor({
                 )}
               </div>
             )}
-            {!versions[other(tab)] && (
-              // A post in one language only: say so, and offer the other one right here.
-              <div className="glass mb-4 flex flex-col items-start gap-3 rounded-2xl p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
-                <p>Cet article n’existe pas encore en {LANGUAGE_WORDS[other(tab)]}.</p>
-                <div className="flex flex-wrap gap-2">
-                  {canTranslateInto(other(tab)) && (
-                    <button
-                      type="button"
-                      className={buttonClass.primary}
-                      disabled={translating !== null}
-                      onClick={() => void translateInto(other(tab))}
-                    >
-                      Traduire en {LANGUAGE_WORDS[other(tab)]}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={buttonClass.secondary}
-                    disabled={translating !== null}
-                    onClick={() => {
-                      addVersion(other(tab));
-                      setTab(other(tab));
-                    }}
-                  >
-                    Écrire {versionName(other(tab))}
-                  </button>
-                </div>
-              </div>
-            )}
-            {canTranslateInto(tab) && (
-              <div className="mb-4">
-                <button
-                  type="button"
-                  className={buttonClass.ghost}
-                  disabled={translating !== null}
-                  onClick={() => void translateInto(tab)}
-                >
-                  Retraduire depuis {versionName(other(tab))}
-                </button>
-              </div>
-            )}
             <VersionFields
               key={`${tab}-${generation}`}
               version={current}
@@ -738,27 +772,21 @@ export function BlogEditor({
           </>
         ) : (
           <div className="glass flex flex-col items-start gap-3 rounded-2xl p-6 text-sm">
-            <p>Pas encore de {versionName(tab)}.</p>
-            <div className="flex flex-wrap gap-2">
-              {canTranslateInto(tab) && (
-                <button
-                  type="button"
-                  className={buttonClass.primary}
-                  disabled={translating !== null}
-                  onClick={() => void translateInto(tab)}
-                >
-                  Traduire depuis {versionName(other(tab))}
-                </button>
-              )}
-              <button
-                type="button"
-                className={buttonClass.secondary}
-                disabled={translating !== null}
-                onClick={() => addVersion(tab)}
-              >
-                Ajouter {versionName(tab)}
-              </button>
-            </div>
+            <p>Pas encore de {VERSION_WORDS[tab]}.</p>
+            {translate && direction?.to === tab && (
+              <p className="text-muted-foreground">
+                « Traduire » la crée à partir de {versionName(direction.from)} et l’enregistre en
+                brouillon.
+              </p>
+            )}
+            <button
+              type="button"
+              className={buttonClass.secondary}
+              disabled={translating !== null}
+              onClick={() => addVersion(tab)}
+            >
+              Écrire {versionName(tab)} vous-même
+            </button>
           </div>
         )}
       </div>

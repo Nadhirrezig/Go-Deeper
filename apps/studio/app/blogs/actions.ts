@@ -54,8 +54,8 @@ export async function saveBlogDraftAction(input: unknown): Promise<SaveBlogResul
 }
 
 /**
- * "Traduire depuis la version …": asks the n8n workflow for a translation. Nothing is saved: the
- * editor fills the other version with it for the team to reread.
+ * "Traduire": asks the n8n workflow for a translation. Nothing is saved here: the editor fills the
+ * other version with it, then saves the post as "Enregistrer" does.
  */
 export async function translateBlogVersionAction(input: unknown): Promise<TranslateActionResult> {
   const request = readTranslateInput(input);

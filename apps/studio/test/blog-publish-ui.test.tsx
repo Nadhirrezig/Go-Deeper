@@ -277,7 +277,7 @@ describe("BlogEditor: deleting", () => {
     expect(
       screen.getByRole("tab", { name: "Français · Brouillon" }).getAttribute("aria-selected"),
     ).toBe("true");
-    expect(screen.getByRole("tab", { name: "Anglais · —" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Anglais · à créer" })).toBeTruthy();
   });
 
   it("drops a version not saved yet without asking the server", async () => {
@@ -285,12 +285,13 @@ describe("BlogEditor: deleting", () => {
     const actions = mockActions();
     render(<BlogEditor post={post({ fr: version("fr") })} save={noSave()} actions={actions} />);
 
-    await user.click(screen.getByRole("button", { name: "Écrire la version anglaise" }));
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    await user.click(screen.getByRole("button", { name: "Écrire la version anglaise vous-même" }));
     await user.click(screen.getByRole("button", { name: "Supprimer cette version" }));
     await user.click(within(dialog()).getByRole("button", { name: "Supprimer" }));
 
     expect(actions.deleteVersion).not.toHaveBeenCalled();
-    expect(screen.getByRole("tab", { name: "Anglais · —" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Anglais · à créer" })).toBeTruthy();
   });
 });
 
