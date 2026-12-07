@@ -277,7 +277,8 @@ On the office PC it runs with Docker (above). For development, start it with `pn
 - **Post page** (`/blogs/<id>`, `/blogs/new`): the site (chosen once, for a new post), then one tab
   per language, **Français** and **Anglais**, each with its title, description, labels, date and
   content in a Word-like editor (bold, italic,
-  underline, section titles, lists, quote, link). **Ajouter la version …** adds a missing language.
+  underline, section titles, lists, quote, link). A missing language's tab offers **Écrire la
+  version … vous-même** (or **Traduire**, below).
   **Enregistrer** saves both versions together, author "VIP Group"; the HTML is cleaned first. The
   post's address (slug) is made from the title, never typed: "-2", "-3"… when the site already has
   one in that language; it follows the title until the version is first published, then never
@@ -304,12 +305,13 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   same R2 token as the flipbooks. Each site shows it at `/api/r2/blog/<id>.webp`; the studio
   shows it at `/blog-media/<site>/<id>.webp`. Once an image is sent for a new post, its site is
   fixed. Images copied from other websites are not kept.
-- **Translation** (post page, needs `BLOG_TRANSLATE_URL` and `BLOG_TRANSLATE_KEY`): in the tab of a
-  missing language, **Traduire depuis la version …** fills it with an AI translation of the other
-  version (title, description, labels, text, image descriptions; the images stay); in an existing
-  version, **Retraduire depuis la version …** replaces it after a confirmation (an online one stays
-  as it is on the site until **Publier…**). Nothing is saved until **Enregistrer**. The translation
-  is done by an n8n workflow:
+- **Translation** (post page, needs `BLOG_TRANSLATE_URL` and `BLOG_TRANSLATE_KEY`): one
+  **Traduire** button, beside the language tabs, translates the open version into the other
+  language and shows which way ("FR → EN"); on the tab of a missing language, it translates the
+  other version into it. Title, description, labels, text and image descriptions are translated;
+  the images stay. Replacing a version that already has text asks first. The translation is saved
+  at once: a draft stays a draft, and an online version keeps its published text on the site until
+  **Publier…**. It is off until a version has a title. The translation is done by an n8n workflow:
   [docs/blog-translation-n8n.md](docs/blog-translation-n8n.md).
 - **VIP VISA's daily post**: every evening at 7 PM, the n8n workflow "VIP VISA – Daily AI Blog
   Post" saves an AI post as drafts (English, and French through the translation workflow) on VIP

@@ -1,10 +1,10 @@
 # Blog translation: the n8n workflow
 
-The studio's **Traduire depuis la version française / anglaise** buttons translate one version of a
-post through an n8n workflow that translates **one text at a time**. The studio sends each field in
-its own call, all at once: the title, the description, the labels (together, as "a, b, c") and the
-content. It then fills the other version with the answers. Nothing is saved until the team clicks
-**Enregistrer le brouillon**.
+The studio's **Traduire** button translates one version of a post into the other language through
+an n8n workflow that translates **one text at a time**. The studio sends each field in its own
+call, all at once: the title, the description, the labels (together, as "a, b, c") and the
+content. It then fills the other version with the answers and saves the post (a draft stays a
+draft; an online version shows the translation on its site only after **Publier…**).
 
 ## Contract
 

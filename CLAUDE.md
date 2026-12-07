@@ -44,6 +44,7 @@ studio ──create / edit / publish──▶ blog_posts (vipvisa's Neon databas
 | B6 | Go-Deeper + n8n | AI translation FR ↔ EN through an n8n workflow (Nadhir builds it: docs/blog-translation-n8n.md) |
 | B7 | Go-Deeper | Publish / unpublish / delete, preview |
 | B8 | n8n | The VIP VISA workflow writes a draft to `blog_posts` instead of calling vipvisa's API; its keys move to n8n credentials |
+| D1–D4 | Go-Deeper | Studio editor redesign, before B9: one "Traduire" button, layout blocks, canvas with a hero cover, templates (section below) |
 | B9 | goexperience | `/[locale]/blog` and `/[locale]/blog/[slug]` read the published `goexperience` posts |
 | B10 | event.vip | `/blog` and `/blog/[slug]` read the published `vipdestinations` posts |
 | Later | | Scheduled publishing · AI images · n8n workflows for VIP Destinations and GO Experience · sitemap and SEO markup · drop the transitional column defaults (after B2 and B8) |
@@ -185,7 +186,7 @@ Decisions taken for Module 1:
   messages for 401/403, 404, other errors, network, timeout, incomplete answers),
   `translateBlogVersion` (empty fields not sent; labels split back on commas; `unsure` lists the
   fields whose `language` is not the one asked), `translateConfigFromEnv`, `readTranslateInput`),
-  `translateBlogVersionAction` in `app/blogs/actions.ts`. Editor: in a missing version's tab
+  `translateBlogVersionAction` in `app/blogs/actions.ts`. Editor (until D1): in a missing version's tab
   "Traduire depuis la version …" (primary) beside "Ajouter la version …"; in an existing version
   "Retraduire depuis la version …" after `confirm()`; offered only when set up and when the other
   version has a title (from B7 also into an online version); the result fills the version (date from
@@ -240,6 +241,48 @@ Decisions taken for Module 1:
   guide in `docs/blog-n8n-drafts.md`. Tests: `n8n-blog-drafts` (the Code nodes with a stand-in for
   n8n's `$` / `$input` / `itemMatching`, the SQL on PostgreSQL, then the studio's list, editor and
   save on the result).
+
+### Studio blog editor redesign (D1–D4, before B9)
+
+Asked by Nadhir on 2026-12-07: more modern posts (text and photos side by side), the cover as the
+post's header, one translation button, a Canva-like way of building a post. **Studio only:** the
+editor and its preview (`/blogs/<id>/apercu/<locale>`) show the new design; no site changes until
+Nadhir approves it, then vipvisa, B9 and B10 take it over (until then a site shows new blocks one
+under the other).
+
+| Step | Content |
+| --- | --- |
+| D1 | One "Traduire" button for the post |
+| D2 | Layout blocks "Image + texte" (photo left or right) and "Deux photos": cleaned, translated, previewed |
+| D3 | Canvas: the cover as a hero (title over the photo) in the editor and the preview, "+" block menu, block toolbar, blocks moved (drag or ↑↓), settings panel, computer / phone switch |
+| D4 | Starting templates: "Guide visa", "Récit de voyage", "Événement", blank page |
+
+Decisions:
+- **Translation:** one "Traduire" button beside the language tabs. It translates the open version
+  into the other language; when the open one has no title, the other one into it; off until a
+  version has a title. Replacing a version that holds something asks first (the studio's window).
+  The result is saved at once: a draft stays a draft, an online version gets it as `pending`.
+- **Blocks (D2):** "Image + texte" (the photo beside the text, left or right; on a phone the text
+  first, then the photo) and "Deux photos" (side by side with captions, one under the other on a
+  phone). Not now: full-width photo, quote, "Bon à savoir" box.
+- **Cover (D3):** a hero at the top of the post: the photo across the page, darkened towards the
+  bottom, with the labels, title, date and reading time on it; the description under it as the
+  lead paragraph.
+- **Editor (D3–D4):** a canvas that looks like the post, a "+" menu with block thumbnails, a
+  settings panel (site, date, Google description, labels), a computer / phone switch, templates.
+- Done in D1: `components/blog/translate-button.tsx` (`translationDirection(titles, onScreen)`;
+  `TranslateButton`: "Traduire" + "FR → EN", its accessible name says the whole direction
+  ("Traduire la version française en anglais"), "Traduction…" while it runs, a note when no
+  version has a title). `blog-editor.tsx`: `startTranslation` (asks with `Modal` when the target
+  `hasText`), `translateVersion` (builds on `latest`, the versions as last rendered, so what is
+  typed meanwhile is kept; opens the translated tab; saves through `saveVersions(next,
+  noticeFor)`), notices "Traduction enregistrée en brouillon : relisez-la." / "Traduction
+  enregistrée : le site l’affichera après « Publier… »." (+ " À vérifier : …"). Removed: the
+  "n’existe pas encore en …" banner, "Traduire / Retraduire depuis la version …",
+  `window.confirm`, "Ajouter la version …". A missing version's tab reads "à créer" and offers
+  "Écrire la version … vous-même"; the site select is off while busy. Tests: `blog-editor-ui`
+  (both directions, confirmation, online target → `pending`, unsure fields, typing during a
+  translation, failure, no title, not set up, by hand), `blog-publish-ui`.
 
 ## Module 2 — Flipbooks (done)
 

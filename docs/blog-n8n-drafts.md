@@ -55,8 +55,8 @@ after:   news → AI post → translate to French (the studio's translation work
 ## When something fails
 
 - n8n → Executions shows the failed run (there is no email any more). The Neon step tries 3 times.
-- Translation down or unsure: the English draft is saved alone; the team clicks "Traduire depuis la
-  version anglaise" in the studio.
+- Translation down or unsure: the English draft is saved alone; the team opens it in the studio
+  and clicks **Traduire** (EN → FR).
 
 ## Afterwards (clean-up, Nadhir)
 
