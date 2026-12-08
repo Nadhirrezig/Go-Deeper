@@ -1,11 +1,13 @@
 import type { BlogLocale } from "@vipgroup/shared";
 import sanitizeHtml from "sanitize-html";
+import { blockAttributes } from "./block-markup";
 import { isSiteImageSrc } from "./images";
 
 /**
  * What a post's HTML may hold once saved: what the editor makes. The sites render it as it is, so
  * everything else (scripts, styles, event handlers, other links, outside images) is removed here.
- * An image stays only as one of the site's own (`/api/r2/blog/<uuid>.webp`, see images.ts).
+ * An image stays only as one of the site's own (`/api/r2/blog/<uuid>.webp`, see images.ts); a
+ * <div> keeps only a layout block's settings (block-markup.ts).
  */
 const CLEAN: sanitizeHtml.IOptions = {
   allowedTags: [
@@ -26,8 +28,15 @@ const CLEAN: sanitizeHtml.IOptions = {
     "code",
     "pre",
     "img",
+    "div",
+    "figure",
+    "figcaption",
   ],
-  allowedAttributes: { a: ["href", "target", "rel"], img: ["src", "alt"] },
+  allowedAttributes: {
+    a: ["href", "target", "rel"],
+    img: ["src", "alt"],
+    div: ["data-block", "data-side"],
+  },
   exclusiveFilter: (frame) => frame.tag === "img" && !isSiteImageSrc(frame.attribs.src ?? ""),
   allowedSchemes: ["http", "https", "mailto", "tel"],
   allowProtocolRelative: false,
@@ -49,6 +58,7 @@ const CLEAN: sanitizeHtml.IOptions = {
       }
       return { tagName, attribs: kept };
     },
+    div: (tagName, attribs) => ({ tagName, attribs: blockAttributes(attribs) }),
   },
 };
 

@@ -1,6 +1,7 @@
 import { isBlogLocale } from "@vipgroup/shared";
 import type { BlogLocale, BlogPendingChanges, BlogSite } from "@vipgroup/shared";
 import type { Pool, PoolClient } from "pg";
+import { emptyPhotoSlots } from "./block-markup";
 import { BLOG_AUTHOR, versionName } from "./draft";
 import type { BlogDraftErrors, BlogField, BlogPostDraft } from "./draft";
 import { capitalize, liveHtml, POST_COLUMNS, type PostRow } from "./editor";
@@ -38,8 +39,12 @@ export function publishProblems(fields: {
     problems.description =
       "Ajoutez une description avant de publier : elle s’affiche sur la carte de l’article et dans Google.";
   }
-  if (!plainText(fields.content))
+  if (!plainText(fields.content)) {
     problems.content = "Ajoutez le texte de l’article avant de publier.";
+  } else if (emptyPhotoSlots(fields.content)) {
+    problems.content =
+      "Une photo manque dans un bloc : ajoutez-la, ou supprimez le bloc, avant de publier.";
+  }
   return problems;
 }
 

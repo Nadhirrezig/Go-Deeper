@@ -298,6 +298,7 @@ describe("BlogEditor: translation, one button", () => {
     labels: ["Schengen", "Guide"],
     content: "<p>Hello</p>",
     missingImages: 0,
+    missingBlocks: 0,
     unsure: [],
   };
   const translated = (fields: Partial<TranslateResult> = {}) =>

@@ -77,6 +77,7 @@ const FIELD_NAMES: Record<TranslateField, string> = {
 function translationNotice(
   online: boolean,
   missingImages: number,
+  missingBlocks: number,
   unsure: TranslateField[],
 ): string {
   const checks = [
@@ -86,6 +87,9 @@ function translationNotice(
         ]
       : []),
     ...(missingImages > 0 ? [`${missingImages} image(s) n’ont pas suivi, ajoutez-les`] : []),
+    ...(missingBlocks > 0
+      ? [`${missingBlocks} bloc(s) de mise en page n’ont pas suivi, refaites-les`]
+      : []),
   ];
   const saved = online
     ? "Traduction enregistrée : le site l’affichera après « Publier… »."
@@ -535,7 +539,8 @@ export function BlogEditor({
         setTranslateError(result.error);
         return;
       }
-      const { title, description, labels, content, missingImages, unsure } = result.fields;
+      const { title, description, labels, content, missingImages, missingBlocks, unsure } =
+        result.fields;
       const now = latest.current;
       const base = now[to] ?? emptyVersion(to, source.date);
       const next: Versions = {
@@ -557,6 +562,7 @@ export function BlogEditor({
         translationNotice(
           saved.some((version) => version.locale === to && version.pending),
           missingImages,
+          missingBlocks,
           unsure,
         ),
       );

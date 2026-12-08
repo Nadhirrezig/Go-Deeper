@@ -9,7 +9,7 @@ import type { BlogLocale, BlogSite } from "@vipgroup/shared";
  *   body { "text": "…", "from": "fr", "to": "en" }
  * and reads { "language": "english", "output": "…" }, however n8n wraps it. Images never reach the
  * AI: each <img> is sent as a marker (<img data-image="1" alt="…">) and put back from the markers
- * that return.
+ * that return. A layout block's settings neither: its <div> goes as <div data-block="1"> (D2).
  */
 
 /** A version to translate, as the editor sends it. */
@@ -42,6 +42,8 @@ export interface TranslateResult {
   content: string;
   /** Images of the original that the translation lost (0 normally). */
   missingImages: number;
+  /** Layout blocks of the original that the translation lost (0 normally). */
+  missingBlocks: number;
   /** Fields the AI says it wrote in another language than asked (to reread). */
   unsure: TranslateField[];
 }
@@ -87,6 +89,37 @@ export function restoreImages(html: string, sources: string[]): { html: string; 
     return `<img src="${src}" alt="${alt ?? ""}">`;
   });
   return { html: restored, missing: sources.length - seen.size };
+}
+
+const BLOCK = /<div\b[^>]*\sdata-block="([^"]*)"[^>]*>/gi;
+
+/**
+ * The HTML with each layout block's opening tag replaced by a numbered marker
+ * (<div data-block="1">), and those tags in order: the AI never sees, nor translates, a setting.
+ */
+export function protectBlocks(html: string): { html: string; tags: string[] } {
+  const tags: string[] = [];
+  const protectedHtml = html.replace(BLOCK, (tag) => {
+    tags.push(tag);
+    return `<div data-block="${tags.length}">`;
+  });
+  return { html: protectedHtml, tags };
+}
+
+/**
+ * The translated HTML with its block markers turned back into the blocks' tags. An unknown or
+ * repeated marker becomes a plain <div>; `missing` counts the blocks that did not come back.
+ */
+export function restoreBlocks(html: string, tags: string[]): { html: string; missing: number } {
+  const seen = new Set<number>();
+  const restored = html.replace(BLOCK, (_tag, marker: string) => {
+    const n = Number(marker);
+    const tag = Number.isInteger(n) ? tags[n - 1] : undefined;
+    if (!tag || seen.has(n)) return "<div>";
+    seen.add(n);
+    return tag;
+  });
+  return { html: restored, missing: tags.length - seen.size };
 }
 
 /**
@@ -183,14 +216,15 @@ export async function translateText(
 
 /**
  * Translates one version: its fields in parallel calls (empty ones are not sent), labels together
- * as "a, b, c", content with its images as markers. Throws BlogTranslateError.
+ * as "a, b, c", content with its images and blocks as markers. Throws BlogTranslateError.
  */
 export async function translateBlogVersion(
   input: TranslateInput,
   config: TranslateConfig,
   deps: { fetch?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<TranslateResult> {
-  const { html, sources } = protectImages(input.content);
+  const { html: withoutImages, sources } = protectImages(input.content);
+  const { html, tags } = protectBlocks(withoutImages);
   const labels = input.labels.map((label) => label.trim()).filter(Boolean);
   const texts: Record<TranslateField, string> = {
     title: input.title.trim(),
@@ -212,7 +246,8 @@ export async function translateBlogVersion(
   >;
   if (!out.title?.text) throw new BlogTranslateError(INCOMPLETE);
 
-  const restored = restoreImages(out.content?.text ?? "", sources);
+  const blocks = restoreBlocks(out.content?.text ?? "", tags);
+  const restored = restoreImages(blocks.html, sources);
   return {
     title: out.title.text,
     description: out.description?.text ?? "",
@@ -222,6 +257,7 @@ export async function translateBlogVersion(
       .filter(Boolean),
     content: restored.html,
     missingImages: restored.missing,
+    missingBlocks: blocks.missing,
     unsure: fields.filter((field) => {
       const locale = out[field]?.locale;
       return Boolean(locale && locale !== input.to);

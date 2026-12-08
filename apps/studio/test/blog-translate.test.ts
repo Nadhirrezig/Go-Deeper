@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   BlogTranslateError,
+  protectBlocks,
   protectImages,
   readTranslateInput,
   readTranslation,
+  restoreBlocks,
   restoreImages,
   translateBlogVersion,
   translateConfigFromEnv,
@@ -37,6 +39,30 @@ describe("protectImages / restoreImages", () => {
       [A, B],
     );
     expect(back).toEqual({ html: `<img src="${B}" alt="">`, missing: 1 });
+  });
+});
+
+describe("protectBlocks / restoreBlocks", () => {
+  const RIGHT = '<div data-block="image-text" data-side="right">';
+  const PHOTOS = '<div data-block="photos">';
+
+  it("sends blocks as numbered markers: the AI never sees their settings", () => {
+    const html = `<p>a</p>${RIGHT}<div><p>b</p></div><figure></figure></div>${PHOTOS}<figure></figure></div>`;
+    const sent = protectBlocks(html);
+    expect(sent).toEqual({
+      html: '<p>a</p><div data-block="1"><div><p>b</p></div><figure></figure></div><div data-block="2"><figure></figure></div>',
+      tags: [RIGHT, PHOTOS],
+    });
+    expect(restoreBlocks(sent.html, sent.tags)).toEqual({ html, missing: 0 });
+  });
+
+  it("makes unknown or repeated markers plain <div>s, and counts the blocks lost", () => {
+    expect(
+      restoreBlocks(
+        '<div data-block="1"><p>x</p></div><div data-block="1"><p>y</p></div><div data-block="right"></div>',
+        [RIGHT, PHOTOS],
+      ),
+    ).toEqual({ html: `${RIGHT}<p>x</p></div><div><p>y</p></div><div></div>`, missing: 1 });
   });
 });
 
@@ -105,6 +131,7 @@ describe("translateBlogVersion", () => {
       labels: ["Schengen", "Guide"],
       content: `<h2>Documents</h2><img src="${A}" alt="Map">`,
       missingImages: 0,
+      missingBlocks: 0,
       unsure: [],
     });
     expect(fetch).toHaveBeenCalledTimes(4);
@@ -156,6 +183,59 @@ describe("translateBlogVersion", () => {
       fetch: fetch as Fetch,
     });
     expect(result).toMatchObject({ content: "<h2>Documents</h2>", missingImages: 1 });
+  });
+
+  it("translates a block's text and caption, and puts back its settings and photo", async () => {
+    const block = (text: string, alt: string, caption: string) =>
+      `<div data-block="1"><div><p>${text}</p></div><figure><img data-image="1" alt="${alt}">` +
+      `<figcaption>${caption}</figcaption></figure></div>`;
+    const fetch = workflow({
+      "Guide du visa": { language: "english", output: "Visa guide" },
+      [block("Bonjour", "Plage", "Tunis")]: {
+        language: "english",
+        output: block("Hello", "Beach", "Tunis"),
+      },
+    });
+    const content =
+      `<div data-block="image-text" data-side="right"><div><p>Bonjour</p></div>` +
+      `<figure><img src="${A}" alt="Plage"><figcaption>Tunis</figcaption></figure></div>`;
+    const result = await translateBlogVersion(
+      { ...input, description: "", labels: [], content },
+      config,
+      { fetch: fetch as Fetch },
+    );
+    expect(result).toMatchObject({
+      content:
+        `<div data-block="image-text" data-side="right"><div><p>Hello</p></div>` +
+        `<figure><img src="${A}" alt="Beach"><figcaption>Tunis</figcaption></figure></div>`,
+      missingImages: 0,
+      missingBlocks: 0,
+    });
+    expect(fetch.mock.calls.some(([, init]) => (init!.body as string).includes("right"))).toBe(
+      false,
+    );
+  });
+
+  it("counts the blocks the translation lost", async () => {
+    const fetch = workflow({
+      "Guide du visa": { language: "english", output: "Visa guide" },
+      '<div data-block="1"><div><p>Bonjour</p></div><figure></figure></div>': {
+        language: "english",
+        output: "<div><p>Hello</p></div><figure></figure>",
+      },
+    });
+    const result = await translateBlogVersion(
+      {
+        ...input,
+        description: "",
+        labels: [],
+        content:
+          '<div data-block="image-text" data-side="left"><div><p>Bonjour</p></div><figure></figure></div>',
+      },
+      config,
+      { fetch: fetch as Fetch },
+    );
+    expect(result).toMatchObject({ missingBlocks: 1, missingImages: 0 });
   });
 
   it("needs a translated title", async () => {

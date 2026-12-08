@@ -67,3 +67,30 @@ describe("readTime", () => {
     expect(readTime("<p></p>", "en")).toBe("1 min read");
   });
 });
+
+describe("cleanBlogHtml: layout blocks (D2)", () => {
+  const img = (id: string) => `/api/r2/blog/${id}.webp`;
+  const A = "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11";
+
+  it("keeps the blocks as the editor writes them", () => {
+    const html =
+      `<div data-block="image-text" data-side="right"><div><h2>T</h2><p>x</p></div>` +
+      `<figure><img src="${img(A)}" alt="a"></figure></div>` +
+      `<div data-block="photos"><figure><img src="${img(A)}" alt="b"><figcaption>c</figcaption></figure>` +
+      `<figure></figure></div>`;
+    expect(cleanBlogHtml(html)).toBe(html.replaceAll(/(<img [^>]*)>/g, "$1 />"));
+  });
+
+  it("keeps no other attribute or block, and no outside image", () => {
+    expect(
+      cleanBlogHtml(
+        `<div data-block="carousel" class="x" style="color:red" onclick="y()"><p>a</p></div>` +
+          `<div data-block="image-text" data-side="top" id="z"><div class="t"><p>b</p></div>` +
+          `<figure class="f"><img src="https://evil.example/x.jpg"><figcaption style="x">c</figcaption></figure></div>`,
+      ),
+    ).toBe(
+      `<div><p>a</p></div><div data-block="image-text" data-side="left"><div><p>b</p></div>` +
+        `<figure><figcaption>c</figcaption></figure></div>`,
+    );
+  });
+});

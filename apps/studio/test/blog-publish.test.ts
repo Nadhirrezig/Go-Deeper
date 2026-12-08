@@ -74,6 +74,24 @@ describe("publishProblems / rowImageIds", () => {
     expect(publishProblems({ title: "T", description: "D", content: "<p>x</p>" })).toEqual({});
   });
 
+  it("waits for every photo of the layout blocks", () => {
+    const block = (photo: string) =>
+      `<div data-block="photos"><figure>${photo}</figure><figure><img src="${siteImg(IMG_A)}" alt=""></figure></div>`;
+    expect(
+      publishProblems({ title: "T", description: "D", content: `<p>x</p>${block("")}` }),
+    ).toEqual({
+      content:
+        "Une photo manque dans un bloc : ajoutez-la, ou supprimez le bloc, avant de publier.",
+    });
+    expect(
+      publishProblems({
+        title: "T",
+        description: "D",
+        content: `<p>x</p>${block(`<img src="${siteImg(IMG_A)}" alt="">`)}`,
+      }),
+    ).toEqual({});
+  });
+
   it("finds the images of the content, the cover and the pending changes, once each", () => {
     expect(
       rowImageIds({
