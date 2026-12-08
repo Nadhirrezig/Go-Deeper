@@ -355,6 +355,36 @@ Decisions:
   after a final block on the first click no longer counts as a change (`onUpdate` compares the
   content without its trailing empty paragraphs), so opening a post that ends with a list or a
   block and clicking in it no longer says "Modifications non enregistrées" nor turns "Aperçu" off.
+- Done in D4 (decisions: a gallery on « Nouvel article »; titles, lists and photo blocks placed,
+  with grey hints in the parts to write; each template on its own site, Guide visa → vipvisa,
+  Récit de voyage → goexperience, Événement → vipdestinations; both versions, French and English).
+  `lib/blog/hints.ts` (no imports: `HINT_ATTRIBUTE` = `data-hint`; `withoutHints` drops a hinted
+  p / h2 / h3 left empty, a list item whose only paragraph is hinted and empty, then a list left
+  without items, and the attribute from parts written in; a user's own empty parts stay).
+  `lib/blog/templates.ts` (`BLOG_TEMPLATES`: id, name, summary, site, `versions.fr` / `.en` =
+  `hints` (title, description, labels) + `content`, written as the editor's own HTML, no `<>&"`
+  nor no-break space in the texts, so an untouched version reads back exactly as its template;
+  `BLANK_TEMPLATE` = "vierge"; `findBlogTemplate`). `blocks.ts`: `TemplateHints` (global attribute
+  `hint` on paragraphs and headings, `keepOnSplit: false`, so Enter and a new list item carry
+  none; a plugin puts `.blog-hint` on an empty hinted textblock, which `globals.css` shows as a
+  floated `::before { content: attr(data-hint) }`, the caret at its start). `cleanBlogHtml` and
+  `translateBlogVersion` run `withoutHints` first: hints are never saved nor sent to n8n.
+  `app/blogs/new/page.tsx`: without `?modele=`, `components/blog/template-gallery.tsx` (server
+  component; cards with SVG drawings, `drawings.tsx` shared with the block menu; « Page blanche »
+  keeps the list's `?site=`); `?modele=<id>` or `vierge` opens the editor with `template`.
+  `blog-editor.tsx`: `FormVersion.template`; `untouched` (from a template, no id, no title,
+  description nor labels, content as the template's) → `toSave` leaves such a version out of
+  saves and of « Publier… » (all untouched: all sent, so saving says what is missing); the notice
+  then adds "La version anglaise du modèle sera enregistrée dès que vous y écrirez, ou que vous la
+  traduirez."; « Traduire » into an untouched version asks nothing; the cover's title, the lead,
+  "Description Google" and labels show the hints as placeholders. Tests: `blog-templates`
+  (`withoutHints`, each template through `cleanBlogHtml`), `blog-templates-ui` (each template read
+  back exactly by the real editor, hints shown and hidden, Enter, new item, gallery),
+  `blog-editor-ui`, `blog-translate`, `blog-editor-db`; driven in Chromium against a local copy of
+  the table, a stand-in R2 and a stand-in workflow (gallery, each template and site, caret,
+  typing, save FR only, reload, translate, « Publier… », site locked after a photo, « Page
+  blanche »; no hint reached the workflow). Known: a section title stays when its section is left
+  empty; hints stay on screen after a save until the page is reloaded.
 
 ## Module 2 — Flipbooks (done)
 

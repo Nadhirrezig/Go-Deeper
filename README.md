@@ -272,8 +272,17 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   and the status of each language version ("FR · Brouillon", "EN · En ligne", "EN · En ligne ·
   modifié" when saved changes are not published yet). Filters by site,
   status (a post with a draft version shows under Brouillon) and source; 50 posts per page, the
-  most recently changed first. Click a title to open the post; **Nouvel article** starts one (on
-  the site of the current filter).
+  most recently changed first. Click a title to open the post; **Nouvel article** starts one
+  (below).
+- **Nouvel article** (`/blogs/new`): pick a starting point. **Guide visa** (for VIP Visa),
+  **Récit de voyage** (GO Experience) and **Événement** (VIP Destinations) open the post on their
+  site (it can still be changed until a photo is added), with both versions, French and English,
+  laid out: section titles, lists and photo blocks in place, and a grey hint in each part to
+  write, and in the empty title, description and labels. A hint disappears as soon as you type in
+  its part and is never saved, nor is a part left empty (a section title stays until you delete
+  it). A version nobody wrote in (or translated into) is not saved, nor offered in **Publier…**:
+  it is gone if the page is reloaded first. **Page blanche** opens an empty post (on the site of
+  the list's filter, if any).
 - **Post page** (`/blogs/<id>`, `/blogs/new`): the post as it will look. A bar stays at the top:
   one tab per language, **Français** and **Anglais**, **Traduire** (below), **Ordinateur** /
   **Téléphone** (the post at a computer's width, or in a phone's frame, 390 px wide), **Aperçu**,
