@@ -207,6 +207,26 @@ describe("RichTextEditor: the « + » menu and the block handle (D3)", () => {
     expect(html()).toBe("<p>Intro</p><h2>Le visa</h2><ul><li><p>Passeport</p></li></ul><p>Fin</p>");
   });
 
+  it("does not count the empty line kept after a final block as a change", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn<(html: string) => void>();
+    render(
+      <RichTextEditor
+        value="<p>Un</p><ul><li><p>Deux</p></li></ul>"
+        onChange={onChange}
+        label="Contenu"
+      />,
+    );
+    const text = await screen.findByRole("textbox", { name: "Contenu" });
+    await user.click(text);
+    // The editor adds an empty line after the list, to write after it…
+    await waitFor(() => expect(text.lastElementChild?.tagName).toBe("P"));
+    // …which saving drops: the post has not changed.
+    expect(onChange).not.toHaveBeenCalled();
+    await user.keyboard("x");
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
   it("offers no photo block when the editor cannot upload", async () => {
     const user = userEvent.setup();
     render(<RichTextEditor value="<p>x</p>" onChange={() => {}} label="Contenu" />);

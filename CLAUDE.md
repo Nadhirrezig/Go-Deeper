@@ -351,7 +351,10 @@ Decisions:
   switch), `blog-canvas-ui` (`PostHero`, `DevicePreview`); driven in Chromium against a local copy
   of the table and a stand-in R2 (cover dropped on the header, blocks from the menu, ↑,
   Alt+Shift+↓, drag, last block, phone width, save, reload, preview at both widths, 20 drags pressed
-  right after a click, no browser error).
+  right after a click, no browser error). Fixed in D3 (there since B4): the empty line Tiptap adds
+  after a final block on the first click no longer counts as a change (`onUpdate` compares the
+  content without its trailing empty paragraphs), so opening a post that ends with a list or a
+  block and clicking in it no longer says "Modifications non enregistrées" nor turns "Aperçu" off.
 
 ## Module 2 — Flipbooks (done)
 

@@ -114,6 +114,9 @@ const TOOLS: Tool[] = [
   { label: "Rétablir", text: "↷", run: (e) => e.chain().focus().redo().run() },
 ];
 
+/** A post's HTML without the empty paragraphs at its end. */
+const withoutEndLines = (html: string) => html.replace(/(?:<p><\/p>)+$/, "");
+
 /** The top-level block holding the cursor: where its handle stands (px from the editor's top), where it can move. */
 interface Handle {
   top: number;
@@ -209,6 +212,8 @@ export function RichTextEditor({
   const onImageRef = useRef(onImage);
   const siteRef = useRef(site);
   const editorRef = useRef<Editor | null>(null);
+  /** The content as loaded, then as last sent to `onChange`. */
+  const reported = useRef<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const toolbarAdd = useRef<HTMLButtonElement>(null);
@@ -280,7 +285,22 @@ export function RichTextEditor({
       // Images copied from other websites cannot be kept (a post holds its site's images only).
       transformPastedHTML: (html) => keepPastedImages(html, siteRef.current),
     },
-    onUpdate: ({ editor }) => onChange(editor.getHTML()),
+    onCreate: ({ editor }) => {
+      reported.current = editor.getHTML();
+    },
+    onUpdate: ({ editor }) => {
+      const html = editor.getHTML();
+      // The empty line the editor adds after a final block (Tiptap's TrailingNode) on the first
+      // click is no change: saving drops it (cleanBlogHtml).
+      if (
+        reported.current !== null &&
+        withoutEndLines(html) === withoutEndLines(reported.current)
+      ) {
+        return;
+      }
+      reported.current = html;
+      onChange(html);
+    },
   });
   useEffect(() => {
     editorRef.current = editor;
