@@ -1,6 +1,7 @@
 import type { BlogLocale } from "@vipgroup/shared";
 import sanitizeHtml from "sanitize-html";
 import { blockAttributes } from "./block-markup";
+import { withoutHints } from "./hints";
 import { isSiteImageSrc } from "./images";
 import { readTimeLabel } from "./post-meta";
 
@@ -8,7 +9,8 @@ import { readTimeLabel } from "./post-meta";
  * What a post's HTML may hold once saved: what the editor makes. The sites render it as it is, so
  * everything else (scripts, styles, event handlers, other links, outside images) is removed here.
  * An image stays only as one of the site's own (`/api/r2/blog/<uuid>.webp`, see images.ts); a
- * <div> keeps only a layout block's settings (block-markup.ts).
+ * <div> keeps only a layout block's settings (block-markup.ts). A template's hints are never
+ * saved, nor the parts left empty under them (hints.ts).
  */
 const CLEAN: sanitizeHtml.IOptions = {
   allowedTags: [
@@ -65,7 +67,7 @@ const CLEAN: sanitizeHtml.IOptions = {
 
 export function cleanBlogHtml(html: string): string {
   // The editor always keeps an empty paragraph at the end (to type after a list or a heading).
-  return sanitizeHtml(html, CLEAN)
+  return sanitizeHtml(withoutHints(html), CLEAN)
     .trim()
     .replace(/(?:<p>\s*(?:<br \/>)?\s*<\/p>)+$/, "");
 }

@@ -166,8 +166,8 @@ html {
 .blog-content-preview figure:not(:has(img))::before {
   content: "Photo à ajouter";
 }
-/* An empty "Image + texte" text, in the editor: where to write. */
-.blog-editor-content .blog-block-text p:only-child:has(> br:only-child)::before {
+/* An empty "Image + texte" text, in the editor: where to write (unless a template's hint says it). */
+.blog-editor-content .blog-block-text p:only-child:not([data-hint]):has(> br:only-child)::before {
   content: "Écrivez le texte à côté de la photo…";
   float: left;
   height: 0;
@@ -360,10 +360,28 @@ html {
   color: rgb(24 24 27 / 0.35);
 }
 /* An empty post: where to start. */
-.blog-editor-content[contenteditable="true"] > p:only-child:has(> br:only-child)::before {
+.blog-editor-content[contenteditable="true"]
+  > p:only-child:not([data-hint]):has(> br:only-child)::before {
   content: "Écrivez l’article ici. « + Ajouter » insère un titre, une image, un bloc…";
   float: left;
   height: 0;
+  color: rgb(24 24 27 / 0.35);
+  pointer-events: none;
+}
+
+/*
+ * A starting template's hint (D4, blocks.ts): grey in an empty paragraph or title, gone as soon as
+ * one types. It takes its own height (a long hint wraps without covering what follows), and the
+ * caret stays at its start: the hint floats under the empty line, as wide as the text.
+ */
+.blog-editor-content .blog-hint {
+  display: flow-root;
+}
+.blog-editor-content .blog-hint::before {
+  content: attr(data-hint);
+  float: left;
+  width: 100%;
+  margin-right: -100%;
   color: rgb(24 24 27 / 0.35);
   pointer-events: none;
 }

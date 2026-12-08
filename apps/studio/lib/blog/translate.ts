@@ -1,5 +1,6 @@
 import { isBlogLocale, isBlogSite } from "@vipgroup/shared";
 import type { BlogLocale, BlogSite } from "@vipgroup/shared";
+import { withoutHints } from "./hints";
 
 /**
  * AI translation of one version of a post (B6), done by an n8n workflow that translates one text
@@ -10,6 +11,7 @@ import type { BlogLocale, BlogSite } from "@vipgroup/shared";
  * and reads { "language": "english", "output": "…" }, however n8n wraps it. Images never reach the
  * AI: each <img> is sent as a marker (<img data-image="1" alt="…">) and put back from the markers
  * that return. A layout block's settings neither: its <div> goes as <div data-block="1"> (D2).
+ * Nor a template's hints (D4): they are dropped, with the parts left empty.
  */
 
 /** A version to translate, as the editor sends it. */
@@ -223,7 +225,8 @@ export async function translateBlogVersion(
   config: TranslateConfig,
   deps: { fetch?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<TranslateResult> {
-  const { html: withoutImages, sources } = protectImages(input.content);
+  // A template's hints are no text to translate: they go, with the parts left empty.
+  const { html: withoutImages, sources } = protectImages(withoutHints(input.content));
   const { html, tags } = protectBlocks(withoutImages);
   const labels = input.labels.map((label) => label.trim()).filter(Boolean);
   const texts: Record<TranslateField, string> = {

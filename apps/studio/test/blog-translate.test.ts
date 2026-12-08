@@ -157,6 +157,29 @@ describe("translateBlogVersion", () => {
     expect(result).toMatchObject({ title: "Visa guide", description: "", labels: [], content: "" });
   });
 
+  it("sends no template hint, nor the parts left empty under one (D4)", async () => {
+    const fetch = workflow({
+      "Guide du visa": { language: "english", output: "Visa guide" },
+      "<h2>Documents</h2><ul><li><p>Passeport</p></li></ul>": {
+        language: "english",
+        output: "<h2>Documents</h2><ul><li><p>Passport</p></li></ul>",
+      },
+    });
+    const result = await translateBlogVersion(
+      {
+        ...input,
+        description: "",
+        labels: [],
+        content:
+          '<p data-hint="Une introduction."></p><h2>Documents</h2><ul><li><p data-hint="Un document par ligne.">Passeport</p></li></ul><ol><li><p data-hint="Une étape."></p></li></ol>',
+      },
+      config,
+      { fetch: fetch as Fetch },
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result.content).toBe("<h2>Documents</h2><ul><li><p>Passport</p></li></ul>");
+  });
+
   it("names the fields the AI wrote in another language than asked", async () => {
     const fetch = workflow({
       "Visa Schengen": { language: "french", output: "Visa Schengen" },

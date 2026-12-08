@@ -9,14 +9,17 @@ import {
 } from "@tiptap/pm/model";
 import {
   NodeSelection,
+  Plugin,
+  PluginKey,
   Selection,
   TextSelection,
   type EditorState,
   type Transaction,
 } from "@tiptap/pm/state";
-import type { EditorView } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { IMAGE_TEXT, PHOTOS, isPhotoSide } from "./block-markup";
+import { HINT_ATTRIBUTE } from "./hints";
 
 /**
  * The editor's layout blocks (D2) as Tiptap nodes: their HTML (block-markup.ts) and how it is read
@@ -162,9 +165,59 @@ export const PhotosNode = Node.create({
 });
 
 /**
+ * A starting template's hints (D4, hints.ts): a paragraph or a title may carry one
+ * (`data-hint`), shown in grey while it is empty: the part gets the class "blog-hint" and
+ * globals.css writes the hint. Typing hides it; a new line made from that part has none.
+ */
+export const TemplateHints = Extension.create({
+  name: "templateHints",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["paragraph", "heading"],
+        attributes: {
+          hint: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: (element: HTMLElement) => element.getAttribute(HINT_ATTRIBUTE) || null,
+            renderHTML: (attributes: Record<string, unknown>) =>
+              typeof attributes.hint === "string" && attributes.hint
+                ? { [HINT_ATTRIBUTE]: attributes.hint }
+                : {},
+          },
+        },
+      },
+    ];
+  },
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey("templateHints"),
+        props: {
+          decorations: ({ doc }) => {
+            const empty: Decoration[] = [];
+            doc.descendants((node, position) => {
+              if (!node.isTextblock) return true;
+              if (node.attrs.hint && node.content.size === 0) {
+                empty.push(
+                  Decoration.node(position, position + node.nodeSize, { class: "blog-hint" }),
+                );
+              }
+              return false;
+            });
+            return DecorationSet.create(doc, empty);
+          },
+        },
+      }),
+    ];
+  },
+});
+
+/**
  * The extensions that make the editor's content: StarterKit (titles from h2: the page's h1 is the
  * post's title; links stay editable), uploaded images between paragraphs (never pasted data), the
- * layout blocks (the editor passes them with their views) and the block moves' keys.
+ * layout blocks (the editor passes them with their views), the block moves' keys and the
+ * templates' hints.
  */
 export function blogContentExtensions(
   blocks: { imageText: AnyExtension; photos: AnyExtension } = {
@@ -183,6 +236,7 @@ export function blogContentExtensions(
     blocks.imageText,
     blocks.photos,
     BlockMoves,
+    TemplateHints,
   ];
 }
 
