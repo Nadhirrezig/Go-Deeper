@@ -30,6 +30,17 @@ export interface VersionRef {
 
 export type BlogActionResult = { ok: true } | { ok: false; errors: BlogDraftErrors };
 
+/**
+ * The photos of versions going online (image-upload.ts' `onlineImages`): until then they are on the
+ * studio's disk only.
+ */
+export interface OnlineImages {
+  /** Puts `ids` in the site's bucket (the studio's copies); a French message when one cannot go. */
+  send(site: BlogSite, ids: string[]): Promise<string | null>;
+  /** Once the versions are online: the studio's copies of `ids` go. Never throws. */
+  sent(site: BlogSite, ids: string[]): Promise<void>;
+}
+
 const fail = (errors: BlogDraftErrors): BlogActionResult => ({ ok: false, errors });
 const Name = (locale: BlogLocale) => capitalize(versionName(locale));
 
@@ -137,14 +148,18 @@ function rowOf(
  * Puts versions online: a draft becomes published (its address is fixed from then on, its
  * template hints and the parts left empty under them are dropped); an online version takes its
  * pending changes. Every version must hold a title, a description and some text
- * (publishProblems); otherwise nothing changes.
+ * (publishProblems); otherwise nothing changes. Their photos are put in the site's bucket first
+ * (`images`), so a site never shows a post whose photos are missing; once the versions are online,
+ * the studio's copies go.
  */
 export async function publishBlogVersions(
   pool: Pool,
   groupId: string,
   refs: VersionRef[],
+  images: OnlineImages,
 ): Promise<BlogActionResult> {
-  return inTransaction(pool, async (client) => {
+  let sent: { site: BlogSite; ids: string[] } | undefined;
+  const result = await inTransaction(pool, async (client) => {
     const rows = await lockPost(client, groupId);
     const targets: PostRow[] = [];
     const versions: NonNullable<BlogDraftErrors["versions"]> = {};
@@ -159,6 +174,25 @@ export async function publishBlogVersions(
       targets.push(row);
     }
     if (Object.keys(versions).length) return fail({ versions });
+
+    // What goes online: a draft's content and cover, or an online version's changes.
+    const ids = [
+      ...new Set(
+        targets.flatMap((row) =>
+          rowImageIds(
+            row.pending
+              ? { content: row.pending.content, cover_image: row.pending.coverImage, pending: null }
+              : { ...row, pending: null },
+          ),
+        ),
+      ),
+    ];
+    const site = targets[0]?.site;
+    if (site && ids.length) {
+      const problem = await images.send(site, ids);
+      if (problem) return fail({ form: problem });
+      sent = { site, ids };
+    }
 
     const before = rowImages(rows.values());
     for (const row of targets) {
@@ -179,6 +213,8 @@ export async function publishBlogVersions(
     await noteUnusedImages(client, groupId, before);
     return { ok: true };
   });
+  if (result.ok && sent) await images.sent(sent.site, sent.ids);
+  return result;
 }
 
 /**

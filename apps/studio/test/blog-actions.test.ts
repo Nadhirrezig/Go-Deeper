@@ -17,12 +17,37 @@ const url = process.env.TEST_DATABASE_URL;
 const SCHEMA = "vgf_blog_actions_test";
 const pool = vi.hoisted(() => ({ current: null as Pool | null }));
 const removed = vi.hoisted(() => [] as string[][]);
+/** « Publier »'s photos: what went to the bucket, what left the studio, a refusal to give. */
+const online = vi.hoisted(() => ({
+  sent: [] as string[][],
+  settled: [] as string[][],
+  problem: null as string | null,
+}));
+/** The studio's disk: the photos it holds and when each was kept. */
+const disk = vi.hoisted(() => new Map<string, Date>());
 
 vi.mock("../lib/blog/db", () => ({ getBlogPool: () => pool.current }));
 vi.mock("../lib/blog/image-upload", () => ({
   removeBlogImages: async (_site: string, ids: string[]) => {
     removed.push(ids);
   },
+  onlineImages: () => ({
+    send: async (_site: string, ids: string[]) => {
+      online.sent.push(ids);
+      return online.problem;
+    },
+    sent: async (_site: string, ids: string[]) => {
+      online.settled.push(ids);
+    },
+  }),
+}));
+vi.mock("../lib/blog/image-store", () => ({
+  localImageStore: () => ({
+    list: async () => [...disk].map(([id, savedAt]) => ({ site: "vipvisa", id, savedAt })),
+    remove: async (_site: string, id: string) => {
+      disk.delete(id);
+    },
+  }),
 }));
 
 const IMG = "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11";
@@ -54,6 +79,10 @@ describe.skipIf(!url)("blog actions (PostgreSQL)", () => {
 
   beforeEach(async () => {
     removed.length = 0;
+    online.sent.length = 0;
+    online.settled.length = 0;
+    online.problem = null;
+    disk.clear();
     await pool.current!.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     await pool.current!.query(`CREATE SCHEMA ${SCHEMA}`);
     await migrateBlog(pool.current!);
@@ -73,6 +102,35 @@ describe.skipIf(!url)("blog actions (PostgreSQL)", () => {
     expect(rows[0]).toMatchObject({ status: "published", slug: "guide-du-visa" });
     expect(rows[0].published_at).toBeInstanceOf(Date);
     expect(rows[0].content).toContain(`/api/r2/blog/${IMG}.webp`);
+  });
+
+  it("puts the post's photos online with it, and lets the studio's copies go", async () => {
+    const result = await publishBlogPostAction({ draft: draft(), locales: ["fr"] });
+    expect(result.ok).toBe(true);
+    expect(online.sent).toEqual([[IMG]]);
+    expect(online.settled).toEqual([[IMG]]);
+  });
+
+  it("keeps the post a draft when its photos cannot go online", async () => {
+    online.problem = "Les photos ne peuvent pas être mises en ligne : il manque les clés R2.";
+    const result = await publishBlogPostAction({ draft: draft(), locales: ["fr"] });
+    expect(result).toMatchObject({ ok: false, errors: { form: online.problem } });
+    // Saved, not online; its photo stays on the studio.
+    expect(result.post?.versions.fr).toMatchObject({ published: false });
+    expect(online.settled).toEqual([]);
+  });
+
+  it("deletes after Publier the studio's photos left unsaved for a week", async () => {
+    const LEFT = "00000000-0000-4000-8000-000000000009";
+    const RECENT = "00000000-0000-4000-8000-00000000000a";
+    disk.set(LEFT, new Date(Date.now() - 8 * 24 * 60 * 60 * 1000));
+    disk.set(RECENT, new Date());
+    disk.set(IMG, new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)); // the post's own
+    await saveBlogDraftAction(draft());
+    expect([...disk.keys()].sort()).toEqual([IMG, LEFT, RECENT].sort()); // a save sweeps nothing
+
+    expect((await publishBlogPostAction({ draft: draft(), locales: ["fr"] })).ok).toBe(true);
+    expect([...disk.keys()].sort()).toEqual([IMG, RECENT].sort());
   });
 
   it("saves nothing when a chosen version cannot go online", async () => {

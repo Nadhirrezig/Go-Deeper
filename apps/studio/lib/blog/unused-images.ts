@@ -1,14 +1,16 @@
 import type { BlogSite } from "@vipgroup/shared";
 import type { Pool, PoolClient } from "pg";
 import type { PostRow } from "./editor";
+import type { LocalImageStore } from "./image-store";
 import type { BlogImage } from "./images";
 
 /**
  * Photos a post stopped using: a cover or a photo (in the text or in a block) replaced or removed,
  * or uploaded and then not kept. A save does not delete them: Ctrl+Z or a paste in the open editor
- * can still bring one back. It notes them in `blog_unused_images` (migration 4); they leave their
- * site's bucket at the post's next confirmed action (Publier, Dépublier, Annuler les modifications,
- * Supprimer), which reloads the editor, and only once no post uses them.
+ * can still bring one back. It notes them in `blog_unused_images` (migration 4); they are deleted
+ * at the post's next confirmed action (Publier, Dépublier, Annuler les modifications, Supprimer),
+ * which reloads the editor, and only once no post uses them: the studio's copy (a photo not online
+ * yet, image-store.ts) and the one in their site's bucket.
  */
 
 /** Deletes images (blog/<uuid>.webp) from a site's bucket; the actions pass R2's. */
@@ -134,6 +136,42 @@ export async function removeUnusedImages(
     }
   } catch (error) {
     console.error("[studio] blog images not cleaned up:", error);
+  }
+  return removed;
+}
+
+/** How long a photo the studio holds may stay unused by any post (an upload left unsaved). */
+export const LOCAL_IMAGE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Deletes from the studio's disk the photos older than 7 days that no post uses: photos sent to a
+ * post that was left before it was ever saved. Runs at start-up and after « Publier ». Returns the
+ * deleted ones; never throws.
+ */
+export async function sweepLocalImages(
+  pool: Queryable,
+  store: LocalImageStore,
+  now: Date = new Date(),
+): Promise<BlogImage[]> {
+  const removed: BlogImage[] = [];
+  try {
+    const old = (await store.list()).filter(
+      (image) => now.getTime() - image.savedAt.getTime() > LOCAL_IMAGE_MAX_AGE_MS,
+    );
+    if (!old.length) return removed;
+    const unused = new Set(
+      await unusedImages(
+        pool,
+        old.map((image) => image.id),
+      ),
+    );
+    for (const { site, id } of old) {
+      if (!unused.has(id)) continue;
+      await store.remove(site, id);
+      removed.push({ site, id });
+    }
+  } catch (error) {
+    console.error("[studio] blog photos left on the studio's disk:", error);
   }
   return removed;
 }

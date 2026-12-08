@@ -5,9 +5,10 @@ import { getBlogPool } from "../../lib/blog/db";
 import { checkBlogDraft, type SaveBlogResult } from "../../lib/blog/draft";
 import { getBlogPostGroup, saveBlogPostDraft } from "../../lib/blog/editor";
 import { toEditorPost, type BlogEditorResult, type EditorPost } from "../../lib/blog/editor-view";
-import { removeBlogImages } from "../../lib/blog/image-upload";
+import { onlineImages, removeBlogImages } from "../../lib/blog/image-upload";
+import { localImageStore } from "../../lib/blog/image-store";
 import { readUploads, type BlogImage } from "../../lib/blog/images";
-import { removeUnusedImages } from "../../lib/blog/unused-images";
+import { removeUnusedImages, sweepLocalImages } from "../../lib/blog/unused-images";
 import {
   deleteBlogPost,
   deleteBlogVersion,
@@ -123,9 +124,10 @@ function readTarget(
 }
 
 /**
- * "Publier": puts the chosen versions online. With unsaved changes the editor sends its draft: it
- * is checked (each chosen version needs a title, a description and some text), saved, then
- * published; otherwise it sends the versions as it loaded them.
+ * "Publier": puts the chosen versions online, their photos first (from the studio's disk to the
+ * site's bucket). With unsaved changes the editor sends its draft: it is checked (each chosen
+ * version needs a title, a description and some text), saved, then published; otherwise it sends
+ * the versions as it loaded them. Afterwards, photos left unsaved on the studio for a week go.
  */
 export async function publishBlogPostAction(input: unknown): Promise<BlogEditorResult> {
   if (typeof input !== "object" || input === null) return UNREADABLE;
@@ -153,7 +155,11 @@ export async function publishBlogPostAction(input: unknown): Promise<BlogEditorR
     }
     const targets = refs.filter((ref) => chosen.includes(ref.locale));
     if (targets.length !== chosen.length) return UNREADABLE;
-    return withPost(pool, id, await publishBlogVersions(pool, id, targets), images);
+    const store = localImageStore();
+    const published = await publishBlogVersions(pool, id, targets, onlineImages({ store }));
+    const result = await withPost(pool, id, published, images);
+    if (published.ok) await sweepLocalImages(pool, store);
+    return result;
   });
 }
 

@@ -1,3 +1,6 @@
+import { mkdtemp, rm, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BlogVersionDraft } from "../lib/blog/draft";
@@ -10,11 +13,13 @@ import {
   publishProblems,
   rowImageIds,
   unpublishBlogVersion,
+  type OnlineImages,
   type RemoveImages,
   type VersionRef,
 } from "../lib/blog/publish";
 import { migrateBlog } from "../lib/blog/schema";
-import { removeUnusedImages } from "../lib/blog/unused-images";
+import { localImageStore } from "../lib/blog/image-store";
+import { removeUnusedImages, sweepLocalImages } from "../lib/blog/unused-images";
 
 /**
  * Publier / Dépublier / Annuler / Supprimer, on a real server when TEST_DATABASE_URL is set (see
@@ -61,6 +66,13 @@ async function post(versions = [fr(), en()], coverImage: string | null = null) {
 }
 
 const removed = () => vi.fn<RemoveImages>(async () => {});
+
+/** A stand-in for « Publier »'s photos: records what goes online, refuses with `problem`. */
+const onlineImages = (problem: string | null = null) => ({
+  send: vi.fn<OnlineImages["send"]>(async () => problem),
+  sent: vi.fn<OnlineImages["sent"]>(async () => {}),
+});
+let images = onlineImages();
 
 describe("publishProblems / rowImageIds", () => {
   it("asks for a title, a description and some text", () => {
@@ -129,6 +141,7 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
   });
 
   beforeEach(async () => {
+    images = onlineImages();
     await pool.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     await pool.query(`CREATE SCHEMA ${SCHEMA}`);
     await migrateBlog(pool);
@@ -140,10 +153,12 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
     expect(before.publishedAt).toBeNull();
 
     expect(
-      await publishBlogVersions(pool, groupId, [
-        await ref(groupId, "fr"),
-        await ref(groupId, "en"),
-      ]),
+      await publishBlogVersions(
+        pool,
+        groupId,
+        [await ref(groupId, "fr"), await ref(groupId, "en")],
+        images,
+      ),
     ).toEqual({ ok: true });
     for (const v of (await load(groupId)).versions) {
       expect(v.status).toBe("published");
@@ -172,14 +187,14 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
     // The draft keeps them: the editor shows them again.
     expect((await version(groupId, "fr")).content).toContain("data-hint");
 
-    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
     // « Délais » was left empty: its title goes too.
     expect((await version(groupId, "fr")).content).toBe("<h2>Documents</h2><p>Passeport</p>");
   });
 
   it("puts pending changes online without hints; a hint alone is no change", async () => {
     const groupId = await post([fr({ content: "<p>Bonjour</p>" })]);
-    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
     const online = await version(groupId, "fr");
     const save = async (content: string) => {
       const now = await version(groupId, "fr");
@@ -195,7 +210,7 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
     expect((await save('<p>Bonjour</p><p data-hint="La suite.">Suite</p>'))?.content).toBe(
       '<p>Bonjour</p><p data-hint="La suite.">Suite</p>',
     );
-    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
     expect(await version(groupId, "fr")).toMatchObject({
       content: "<p>Bonjour</p><p>Suite</p>",
       pending: null,
@@ -203,12 +218,63 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
     });
   });
 
+  it("puts a draft's photos online before it, then lets the studio's copies go", async () => {
+    const groupId = await post([fr()], studioImg(IMG_B));
+    expect(await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images)).toEqual({
+      ok: true,
+    });
+    expect(images.send).toHaveBeenCalledWith("vipvisa", [IMG_A, IMG_B]);
+    expect(images.sent).toHaveBeenCalledWith("vipvisa", [IMG_A, IMG_B]);
+    expect(images.send.mock.invocationCallOrder[0]).toBeLessThan(
+      images.sent.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("publishes nothing while a photo cannot go online", async () => {
+    const problem = "Les photos n’ont pas pu être mises en ligne : R2 ne répond pas.";
+    images = onlineImages(problem);
+    const groupId = await post([fr()]);
+    expect(await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images)).toEqual({
+      ok: false,
+      errors: { form: problem },
+    });
+    expect((await version(groupId, "fr")).status).toBe("draft");
+    expect(images.sent).not.toHaveBeenCalled();
+  });
+
+  it("sends only the photos going online", async () => {
+    const withB = `<p>Hello</p><img src="${studioImg(IMG_B)}" alt="">`;
+    const groupId = await post([fr(), en({ content: withB })]);
+    // The English draft stays aside: its photo too.
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
+    expect(images.send).toHaveBeenCalledWith("vipvisa", [IMG_A]);
+
+    // Online, a new cover saved apart goes with « Publier », the text's photo is gone.
+    const now = await version(groupId, "fr");
+    await saveBlogPostDraft(pool, {
+      groupId,
+      site: "vipvisa",
+      coverImage: studioImg(IMG_B),
+      versions: [fr({ id: now.id, updatedAt: now.updatedAt, content: "<p>Bonjour</p>" })],
+    });
+    images = onlineImages();
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
+    expect(images.send).toHaveBeenCalledWith("vipvisa", [IMG_B]);
+
+    // Online as it is: nothing to send.
+    images = onlineImages();
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
+    expect(images.send).not.toHaveBeenCalled();
+  });
+
   it("refuses a version without a description or text, and publishes nothing", async () => {
     const groupId = await post([fr(), en({ description: "", content: "<p></p>" })]);
-    const result = await publishBlogVersions(pool, groupId, [
-      await ref(groupId, "fr"),
-      await ref(groupId, "en"),
-    ]);
+    const result = await publishBlogVersions(
+      pool,
+      groupId,
+      [await ref(groupId, "fr"), await ref(groupId, "en")],
+      images,
+    );
     expect(result).toEqual({
       ok: false,
       errors: {
@@ -226,7 +292,7 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
 
   it("puts an online version's pending changes online, by VIP Group", async () => {
     const groupId = await post([fr()]);
-    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
     const online = await version(groupId, "fr");
     await saveBlogPostDraft(pool, {
       groupId,
@@ -243,7 +309,7 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
     });
     expect((await version(groupId, "fr")).pending).not.toBeNull();
 
-    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
     expect(await version(groupId, "fr")).toMatchObject({
       status: "published",
       slug: online.slug,
@@ -259,9 +325,9 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
 
   it("leaves an online version with nothing pending as it is", async () => {
     const groupId = await post([fr()]);
-    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
     const online = await version(groupId, "fr");
-    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
     expect((await version(groupId, "fr")).updatedAt).toBe(online.updatedAt);
   });
 
@@ -274,16 +340,21 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
       site: "vipvisa",
       versions: [fr({ id: now.id, updatedAt: now.updatedAt, title: "Changé" })],
     });
-    const result = await publishBlogVersions(pool, groupId, [stale]);
+    const result = await publishBlogVersions(pool, groupId, [stale], images);
     expect(!result.ok && result.errors.form).toMatch(/modifiée entre-temps/);
 
-    const gone = await publishBlogVersions(pool, "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a99", [stale]);
+    const gone = await publishBlogVersions(
+      pool,
+      "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a99",
+      [stale],
+      images,
+    );
     expect(!gone.ok && gone.errors.form).toMatch(/n’existe plus/);
   });
 
   it("takes a version off the site, keeping its pending changes as the draft", async () => {
     const groupId = await post([fr()]);
-    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
     const online = await version(groupId, "fr");
     await saveBlogPostDraft(pool, {
       groupId,
@@ -308,7 +379,7 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
 
   it("drops pending changes and keeps what is online", async () => {
     const groupId = await post([fr()]);
-    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
     const online = await version(groupId, "fr");
     await saveBlogPostDraft(pool, {
       groupId,
@@ -343,7 +414,7 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
 
   it("refuses to delete what is online", async () => {
     const groupId = await post();
-    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")], images);
     const remove = removed();
 
     const oneVersion = await deleteBlogVersion(pool, groupId, await ref(groupId, "fr"), remove);
@@ -404,5 +475,27 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
     expect(await getBlogPostGroup(pool, groupId)).toBeNull();
     expect(error).toHaveBeenCalled();
     error.mockRestore();
+  });
+
+  it("deletes from the studio's disk the photos no post uses after a week, and only those", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "blog-images-"));
+    try {
+      const store = localImageStore(dir);
+      const IMG_C = "00000000-0000-4000-8000-000000000003";
+      for (const id of [IMG_A, IMG_B, IMG_C]) await store.save("vipvisa", id, new Uint8Array([1]));
+      const now = new Date("2026-12-20T12:00:00Z");
+      const weekAgo = new Date(now.getTime() - 8 * 24 * 60 * 60 * 1000);
+      // A used by a post, B left unsaved a week ago, C sent today.
+      await utimes(path.join(dir, "vipvisa", `${IMG_A}.webp`), weekAgo, weekAgo);
+      await utimes(path.join(dir, "vipvisa", `${IMG_B}.webp`), weekAgo, weekAgo);
+      const today = new Date(now.getTime() - 60 * 60 * 1000);
+      await utimes(path.join(dir, "vipvisa", `${IMG_C}.webp`), today, today);
+      await post([fr()]);
+
+      expect(await sweepLocalImages(pool, store, now)).toEqual([{ site: "vipvisa", id: IMG_B }]);
+      expect((await store.list()).map((image) => image.id).sort()).toEqual([IMG_C, IMG_A].sort());
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
