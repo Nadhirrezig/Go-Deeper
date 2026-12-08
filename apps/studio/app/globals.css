@@ -174,3 +174,39 @@ html {
   color: rgb(24 24 27 / 0.35);
   pointer-events: none;
 }
+
+/* An empty post: where to start. */
+.blog-editor-content[contenteditable="true"] > p:only-child:has(> br:only-child)::before {
+  content: "Écrivez l’article ici. « + Ajouter » insère un titre, une image, un bloc…";
+  float: left;
+  height: 0;
+  color: rgb(24 24 27 / 0.35);
+  pointer-events: none;
+}
+
+/*
+ * The handle of the block holding the cursor, beside it (rich-text-editor.tsx): shown while the
+ * text, or the handle itself, has the focus. On a phone's width it stands outside the phone.
+ */
+.block-gutter {
+  position: absolute;
+  left: -3.25rem;
+  z-index: 20;
+  opacity: 0;
+  pointer-events: none;
+  /* No slide to the next block: in headless Chromium, a drag pressed on a sliding handle never ended. */
+  transition: opacity 120ms;
+}
+.rich-text-editor:focus-within .block-gutter {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* The post's text keeps no frame while one types in it: the caret and the handle show where. */
+.blog-editor-content.ProseMirror:focus-visible {
+  outline: none;
+}
+@container (max-width: 34rem) {
+  .block-gutter {
+    left: -5.25rem;
+  }
+}

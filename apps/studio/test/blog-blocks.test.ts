@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 import { Editor, getHTMLFromFragment } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { TextSelection, type EditorState } from "@tiptap/pm/state";
+import { NodeSelection, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it } from "vitest";
 import { blockAttributes, emptyPhotoSlots } from "../lib/blog/block-markup";
 import {
   blogContentExtensions,
+  canMoveBlock,
+  currentTopBlock,
   imagePosition,
-  insertLayoutBlock,
+  insertBlock,
+  moveBlock,
+  newBlock,
   newLayoutBlock,
+  type BlockKind,
   type LayoutKind,
 } from "../lib/blog/blocks";
 
@@ -105,12 +110,12 @@ function cursorAt(post: string, at: string): EditorState {
 }
 
 const insert = (state: EditorState, kind: LayoutKind) =>
-  state.apply(insertLayoutBlock(state, newLayoutBlock(state.schema, kind)));
+  state.apply(insertBlock(state, newLayoutBlock(state.schema, kind)));
 
 const EMPTY_PHOTOS = `<div data-block="photos"><figure></figure><figure></figure></div>`;
 const EMPTY_IMAGE_TEXT = `<div data-block="image-text" data-side="left"><div><p></p></div><figure></figure></div>`;
 
-describe("insertLayoutBlock", () => {
+describe("insertBlock (layout blocks)", () => {
   it("takes the place of the empty paragraph holding the cursor", () => {
     const after = insert(cursorAt("<p>Intro</p><p></p><p>Fin</p>", ""), "photos");
     expect(html(after)).toBe(`<p>Intro</p>${EMPTY_PHOTOS}<p>Fin</p>`);
@@ -135,6 +140,92 @@ describe("insertLayoutBlock", () => {
     expect(html(after)).toBe(`<p>Intro</p><h2>Fin</h2>${EMPTY_PHOTOS}<p></p>`);
     expect(after.selection.$from.parent.type.name).toBe("paragraph");
     expect(after.selection.$from.depth).toBe(1);
+  });
+});
+
+describe("insertBlock (the « + » menu's blocks)", () => {
+  const add = (state: EditorState, kind: BlockKind) =>
+    state.apply(insertBlock(state, newBlock(state.schema, kind)));
+
+  it("makes each text block empty, with the cursor in it", () => {
+    const cases: [BlockKind, string][] = [
+      ["paragraph", "<p></p>"],
+      ["heading2", "<h2></h2>"],
+      ["heading3", "<h3></h3>"],
+      ["bulletList", "<ul><li><p></p></li></ul>"],
+      ["orderedList", "<ol><li><p></p></li></ol>"],
+      ["blockquote", "<blockquote><p></p></blockquote>"],
+    ];
+    for (const [kind, made] of cases) {
+      const after = add(cursorAt("<p>Intro</p><p>Fin</p>", "tro"), kind);
+      expect(html(after)).toBe(`<p>Intro</p>${made}<p>Fin</p>`);
+      expect(after.selection.$from.parent.isTextblock).toBe(true);
+      expect(after.selection.$from.index(0)).toBe(1);
+    }
+  });
+
+  it("puts an image after the block, and the cursor on the paragraph after it", () => {
+    const state = cursorAt(`<p>Intro</p>${IMAGE_TEXT}`, "texte");
+    const image = state.schema.nodes.image!.create({ src: A, alt: "Carte" });
+    const after = state.apply(insertBlock(state, image));
+    expect(html(after)).toBe(`<p>Intro</p>${IMAGE_TEXT}<img src="${A}" alt="Carte"><p></p>`);
+    expect(after.selection.$from.parent.type.name).toBe("paragraph");
+  });
+});
+
+describe("moveBlock", () => {
+  const POST = "<p>Un</p><h2>Deux</h2><ul><li><p>Trois</p></li></ul>";
+  const move = (state: EditorState, direction: -1 | 1) => {
+    const tr = moveBlock(state, direction);
+    return tr ? state.apply(tr) : null;
+  };
+
+  // The editor adds an empty paragraph after a post that ends with a list (TrailingNode).
+  const END = "<p></p>";
+
+  it("swaps the cursor's top-level block with its neighbour, the cursor with it", () => {
+    const state = cursorAt(POST, "eux");
+    expect(html(state)).toBe(POST + END);
+    const down = move(state, 1)!;
+    expect(html(down)).toBe("<p>Un</p><ul><li><p>Trois</p></li></ul><h2>Deux</h2>" + END);
+    expect(down.selection.$from.parent.textContent).toBe("Deux");
+    expect(down.selection.$from.parentOffset).toBe(1);
+    const up = move(move(down, -1)!, -1)!;
+    expect(html(up)).toBe("<h2>Deux</h2><p>Un</p><ul><li><p>Trois</p></li></ul>" + END);
+    expect(currentTopBlock(up)?.index).toBe(0);
+    // A list moves whole, from any of its items.
+    expect(html(move(cursorAt(POST, "rois"), -1)!)).toBe(
+      "<p>Un</p><ul><li><p>Trois</p></li></ul><h2>Deux</h2>" + END,
+    );
+  });
+
+  it("does nothing past the start or the end, and leaves the empty line at the end alone", () => {
+    const first = cursorAt(POST, "Un");
+    expect(move(first, -1)).toBeNull();
+    expect([canMoveBlock(first, -1), canMoveBlock(first, 1)]).toEqual([false, true]);
+    // The list is the last block: the empty paragraph after it is where the post goes on.
+    const last = cursorAt(POST, "rois");
+    expect(move(last, 1)).toBeNull();
+    expect([canMoveBlock(last, -1), canMoveBlock(last, 1)]).toEqual([true, false]);
+    const end = last.apply(last.tr.setSelection(TextSelection.atEnd(last.doc)));
+    expect(currentTopBlock(end)?.index).toBe(3);
+    expect([canMoveBlock(end, -1), canMoveBlock(end, 1)]).toEqual([false, false]);
+    // A lone paragraph has nowhere to go.
+    const alone = cursorAt("<p>Seul</p>", "eul");
+    expect([canMoveBlock(alone, -1), canMoveBlock(alone, 1)]).toEqual([false, false]);
+  });
+
+  it("keeps a selected block selected, a layout block whole", () => {
+    const state = editorWith(`<p>Avant</p>${PHOTOS}<p>Après</p>`).state;
+    const selected = state.apply(
+      state.tr.setSelection(NodeSelection.create(state.doc, state.doc.child(0).nodeSize)),
+    );
+    const up = move(selected, -1)!;
+    expect(html(up)).toBe(`${PHOTOS}<p>Avant</p><p>Après</p>`);
+    expect(up.selection instanceof NodeSelection && up.selection.node.type.name).toBe("photos");
+    // In a layout block's text, the whole block moves.
+    const inBlock = cursorAt(`<p>Avant</p>${IMAGE_TEXT}`, "texte");
+    expect(tops(move(inBlock, -1)!.doc)).toEqual(["imageText", "paragraph", "paragraph"]);
   });
 });
 
