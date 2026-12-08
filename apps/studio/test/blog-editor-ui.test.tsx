@@ -611,3 +611,120 @@ describe("BlogEditor: translation, one button", () => {
     expect((screen.getByLabelText("Titre") as HTMLInputElement).value).toBe("");
   });
 });
+
+describe("BlogEditor: the canvas (D3)", () => {
+  const COVER = "/blog-media/vipvisa/6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11.webp";
+  const post: EditorPost = {
+    groupId: "g-9",
+    site: "vipvisa",
+    source: "studio",
+    coverImage: COVER,
+    versions: {
+      fr: {
+        id: "row-fr",
+        updatedAt: "2026-12-03T09:00:00.000Z",
+        locale: "fr",
+        published: false,
+        hasPending: false,
+        title: "Le visa Schengen",
+        description: "Tout ce qu’il faut savoir avant de déposer son dossier.",
+        labels: ["Schengen", "Guide"],
+        date: "2026-12-03",
+        content: `<p>${"mot ".repeat(250)}</p>`,
+      },
+    },
+  };
+  const hero = () => document.querySelector<HTMLElement>(".post-hero")!;
+
+  it("shows the cover as the post's header: labels, title, date and reading time on the photo", async () => {
+    const user = userEvent.setup();
+    render(<BlogEditor post={post} save={okSave()} />);
+
+    expect(hero().hasAttribute("data-cover")).toBe(true);
+    expect(within(hero()).getByAltText("Couverture actuelle").getAttribute("src")).toBe(COVER);
+    const labels = within(hero()).getByRole("list", { name: "Étiquettes de l’article" });
+    expect(
+      within(labels)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Schengen", "Guide"]);
+    expect(within(hero()).getByText("3 déc. 2026 · 2 min de lecture")).toBeTruthy();
+    // The title is typed on the cover, on one line.
+    const title = within(hero()).getByLabelText("Titre") as HTMLTextAreaElement;
+    expect(title.value).toBe("Le visa Schengen");
+    await user.type(title, " :{Enter} le guide");
+    expect(title.value).toBe("Le visa Schengen : le guide");
+    await user.clear(title);
+    await user.paste("Deux\nlignes");
+    expect(title.value).toBe("Deux lignes");
+    // The labels and the date come from the settings.
+    await user.type(screen.getByLabelText("Étiquettes"), ", Visa");
+    expect(within(labels).getAllByRole("listitem")).toHaveLength(3);
+    expect(
+      within(hero()).getByRole("button", { name: "Changer la photo de couverture" }),
+    ).toBeTruthy();
+    expect(within(hero()).getByRole("button", { name: "Retirer la couverture" })).toBeTruthy();
+  });
+
+  it("without a cover, the header stays on the page and offers to add a photo", async () => {
+    const user = userEvent.setup();
+    render(<BlogEditor post={{ ...post, coverImage: null }} save={okSave()} />);
+    expect(hero().hasAttribute("data-cover")).toBe(false);
+    expect(within(hero()).queryByRole("img")).toBeNull();
+    const pick = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+    await user.click(
+      within(hero()).getByRole("button", { name: "Ajouter une photo de couverture" }),
+    );
+    expect(pick.mock.contexts[0]).toBe(document.querySelector('[data-testid="cover-file"]'));
+  });
+
+  it("shows the description as the lead paragraph; it is edited in the settings", async () => {
+    const user = userEvent.setup();
+    render(<BlogEditor post={post} save={okSave()} />);
+    const lead = () => document.querySelector<HTMLElement>(".post-lead")!;
+    expect(lead().textContent).toBe("Tout ce qu’il faut savoir avant de déposer son dossier.");
+
+    const description = screen.getByLabelText("Description Google");
+    await user.clear(description);
+    expect(lead().textContent).toBe("La description (réglages) s’affiche ici, en introduction.");
+    expect(screen.getByText(/^0 caractères · 120 à 160 conseillés/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Modifier la description" }));
+    expect(document.activeElement).toBe(description);
+    await user.type(description, "Un résumé.");
+    expect(lead().textContent).toBe("Un résumé.");
+  });
+
+  it("puts the site, the date, the Google description and the labels in a settings panel", () => {
+    render(<BlogEditor post={post} save={okSave()} />);
+    const panel = screen.getByRole("complementary", { name: "Réglages" });
+    expect(within(panel).getByText("VIP Visa · Studio")).toBeTruthy();
+    for (const label of ["Date affichée", "Description Google", "Étiquettes"]) {
+      expect(within(panel).getByLabelText(label)).toBeTruthy();
+    }
+    expect((within(panel).getByLabelText("Date affichée") as HTMLInputElement).value).toBe(
+      "2026-12-03",
+    );
+    // A new post chooses its site there.
+    cleanup();
+    render(<BlogEditor post={{ site: "vipvisa", versions: {} }} save={okSave()} />);
+    const fresh = screen.getByRole("complementary", { name: "Réglages" });
+    expect(within(fresh).getByLabelText("Site")).toBeTruthy();
+  });
+
+  it("shows the post at a computer's width or a phone's", async () => {
+    const user = userEvent.setup();
+    render(<BlogEditor post={post} save={okSave()} />);
+    const view = screen.getByRole("group", { name: "Affichage" });
+    const computer = within(view).getByRole("button", { name: "Ordinateur" });
+    const phone = within(view).getByRole("button", { name: "Téléphone" });
+    const frame = () => document.querySelector(".device-frame")!.getAttribute("data-device");
+    expect([computer.getAttribute("aria-pressed"), frame()]).toEqual(["true", "computer"]);
+    await user.click(phone);
+    expect([phone.getAttribute("aria-pressed"), frame()]).toEqual(["true", "phone"]);
+    expect(computer.getAttribute("aria-pressed")).toBe("false");
+    // The width stays when the language changes.
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    await user.click(screen.getByRole("button", { name: "Écrire la version anglaise vous-même" }));
+    expect(frame()).toBe("phone");
+  });
+});

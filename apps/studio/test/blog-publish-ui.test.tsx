@@ -207,7 +207,7 @@ describe("BlogEditor: an online version", () => {
     const actions = mockActions({ ok: true, post: draft });
     render(<BlogEditor post={online()} save={noSave()} actions={actions} />);
 
-    await user.type(screen.getByLabelText("Description (référencement)"), " Encore.");
+    await user.type(screen.getByLabelText("Description Google"), " Encore.");
     await user.click(screen.getByRole("button", { name: "Dépublier" }));
     expect(dialog().textContent).toContain("Les modifications non enregistrées seront perdues.");
     await user.click(within(dialog()).getByRole("button", { name: "Dépublier" }));

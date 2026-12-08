@@ -1,7 +1,9 @@
 import { BLOG_SITE_NAMES, isBlogLocale } from "@vipgroup/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DevicePreview } from "../../../../../components/blog/device-view";
 import { BlogDatabaseMissing, Notice } from "../../../../../components/blog/notice";
+import { PostHero } from "../../../../../components/blog/post-hero";
 import { Breadcrumb } from "../../../../../components/ui/breadcrumb";
 import { getBlogPool } from "../../../../../lib/blog/db";
 import { versionName } from "../../../../../lib/blog/draft";
@@ -9,14 +11,16 @@ import { getBlogPostGroup, type BlogPostGroup } from "../../../../../lib/blog/ed
 import { shownVersion } from "../../../../../lib/blog/editor-view";
 import { cleanBlogHtml } from "../../../../../lib/blog/html";
 import { coverToStudio, toStudioImages } from "../../../../../lib/blog/images";
-import { formatDate } from "../../../../../lib/format";
+import { heroMeta } from "../../../../../lib/blog/post-meta";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Aperçu — VipGroup Studio" };
 
 /**
  * A version as its site will show it once published: with the changes saved since it went
- * online, if any. Plain layout (the sites have their own); images read through the studio.
+ * online, if any. The studio's post design (D3, the editor's canvas): the cover as a hero, the
+ * description as the lead paragraph, at a computer's or a phone's width. The sites keep their own
+ * layout until they take this design over. Images read through the studio.
  */
 export default async function BlogPreviewPage(props: {
   params: Promise<{ groupId: string; locale: string }>;
@@ -72,36 +76,26 @@ export default async function BlogPreviewPage(props: {
               Retour à l’article
             </Link>
           </p>
-          <article lang={version.locale} className="flex flex-col gap-5">
-            {cover && (
-              // eslint-disable-next-line @next/next/no-img-element -- a studio preview, not a page
-              <img src={cover} alt="" className="aspect-video w-full rounded-2xl object-cover" />
-            )}
-            <h1 className="text-3xl font-semibold tracking-tight break-words">{shown.title}</h1>
-            <p className="text-sm text-muted-foreground">
-              {formatDate(shown.date)} · {shown.readTime}
-            </p>
-            {shown.description && <p className="text-lg">{shown.description}</p>}
-            <div
-              className="blog-editor-content blog-content-preview"
-              // Cleaned again here: only the editor's tags and the site's own images.
-              dangerouslySetInnerHTML={{
-                __html: toStudioImages(cleanBlogHtml(shown.content), site),
-              }}
-            />
-            {shown.labels.length > 0 && (
-              <ul aria-label="Étiquettes" className="flex flex-wrap gap-2">
-                {shown.labels.map((label) => (
-                  <li
-                    key={label}
-                    className="rounded-full bg-white/70 px-3 py-1 text-xs ring-1 ring-zinc-900/10"
-                  >
-                    {label}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </article>
+          <DevicePreview>
+            <article lang={version.locale} className="post-canvas">
+              <PostHero
+                cover={cover}
+                labels={shown.labels}
+                meta={heroMeta(shown.date, shown.readTime, version.locale)}
+                title={<h1 className="post-hero-title">{shown.title}</h1>}
+              />
+              <div className="post-body">
+                {shown.description && <p className="post-lead">{shown.description}</p>}
+                <div
+                  className="blog-editor-content blog-content-preview"
+                  // Cleaned again here: only the editor's tags and the site's own images.
+                  dangerouslySetInnerHTML={{
+                    __html: toStudioImages(cleanBlogHtml(shown.content), site),
+                  }}
+                />
+              </div>
+            </article>
+          </DevicePreview>
         </>
       )}
     </main>

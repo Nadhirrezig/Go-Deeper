@@ -2,7 +2,7 @@
 
 import { BLOG_SITE_NAMES, BLOG_SITES } from "@vipgroup/shared";
 import type { BlogLocale, BlogSite } from "@vipgroup/shared";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
 import {
   checkBlogDraft,
   versionName,
@@ -19,10 +19,13 @@ import type {
   EditorPost,
   EditorVersion,
 } from "../../lib/blog/editor-view";
+import { estimateReadTime, heroMeta, labelList } from "../../lib/blog/post-meta";
 import type { TranslateActionResult, TranslateField } from "../../lib/blog/translate";
 import { Breadcrumb } from "../ui/breadcrumb";
 import { buttonClass, inputClass } from "../ui/button";
 import { Modal } from "../ui/modal";
+import { DeviceFrame, DeviceSwitch, type Device } from "./device-view";
+import { PostHero } from "./post-hero";
 import { RichTextEditor } from "./rich-text-editor";
 import {
   TranslateButton,
@@ -153,6 +156,9 @@ const versionNames = (locales: BlogLocale[]) => locales.map(versionName).join(" 
 /**
  * A post's editor: its versions in tabs, saved together. A draft is saved as it is; an online
  * version keeps what the site shows until "Publier" (its changes are saved apart, `pending`).
+ * Each version is edited on a canvas that looks like the post (D3): its cover as a hero with the
+ * title typed on it, its lead paragraph and its text, at a computer's or a phone's width; its
+ * date, description and labels are in the settings beside it.
  */
 export function BlogEditor({
   post,
@@ -193,6 +199,10 @@ export function BlogEditor({
   const [imageError, setImageError] = useState<string>();
   const [translating, setTranslating] = useState<BlogLocale | null>(null);
   const [translateError, setTranslateError] = useState<string>();
+  const [coverSending, setCoverSending] = useState(false);
+  const [device, setDevice] = useState<Device>("computer");
+  /** Where the text's toolbar shows: the bar at the top. */
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const coverInput = useRef<HTMLInputElement>(null);
   // The versions as last rendered: a translation that arrives later builds on them, so what was
   // typed meanwhile is kept.
@@ -266,8 +276,13 @@ export function BlogEditor({
 
   async function pickCover(file: File | undefined) {
     if (!file) return;
-    const src = await uploadImage(file);
-    if (src) coverChanged(src);
+    setCoverSending(true);
+    try {
+      const src = await uploadImage(file);
+      if (src) coverChanged(src);
+    } finally {
+      setCoverSending(false);
+    }
   }
 
   // Images go to the chosen site's bucket: once there are some, a new post's site is fixed.
@@ -601,8 +616,46 @@ export function BlogEditor({
     actions && current && !current.published && versions[other(tab)],
   );
 
+  const coverControls = cover ? (
+    <div className="absolute top-3 right-3 z-10 flex flex-wrap justify-end gap-1.5">
+      <button
+        type="button"
+        className={HERO_BUTTON}
+        aria-label="Changer la photo de couverture"
+        disabled={busy}
+        onClick={() => coverInput.current?.click()}
+      >
+        {coverSending ? "Envoi…" : "Changer la photo"}
+      </button>
+      <button
+        type="button"
+        className={HERO_BUTTON}
+        disabled={busy}
+        onClick={() => coverChanged(null)}
+      >
+        Retirer la couverture
+      </button>
+    </div>
+  ) : (
+    <div className="post-hero-add flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-zinc-900/15 bg-zinc-900/[0.02] px-4 py-6 text-center">
+      <button
+        type="button"
+        className={buttonClass.secondary}
+        aria-describedby="cover-hint"
+        disabled={busy}
+        onClick={() => coverInput.current?.click()}
+      >
+        {coverSending ? "Envoi de la photo…" : "Ajouter une photo de couverture"}
+      </button>
+      <p id="cover-hint" className="max-w-sm text-xs text-muted-foreground">
+        En haut de l’article, sur sa carte dans la liste et dans les partages (WhatsApp, Facebook…).
+        Vous pouvez aussi la déposer ici.
+      </p>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <Breadcrumb
         items={[
           { label: "Studio", href: "/" },
@@ -610,284 +663,289 @@ export function BlogEditor({
           { label: heading },
         ]}
       />
-      <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-semibold tracking-tight break-words">{heading}</h1>
-        {groupId ? (
-          <p className="text-sm text-muted-foreground">
-            {BLOG_SITE_NAMES[site]}
-            {source && ` · ${BLOG_SOURCE_LABELS[source]}`}
-          </p>
-        ) : (
-          <div className="flex max-w-md flex-col gap-1.5">
-            <label htmlFor="post-site" className="text-sm font-medium">
-              Site
-            </label>
-            <select
-              id="post-site"
-              value={site}
-              disabled={siteLocked || busy}
-              aria-describedby={siteLocked ? "post-site-note" : undefined}
-              onChange={(event) => {
-                setSite(event.target.value as BlogSite);
-                changed();
-              }}
-              className={inputClass + " max-w-xs"}
-            >
-              {BLOG_SITES.map((value) => (
-                <option key={value} value={value}>
-                  {BLOG_SITE_NAMES[value]}
-                </option>
-              ))}
-            </select>
-            {siteLocked && (
-              <p id="post-site-note" className="text-xs text-muted-foreground">
-                Le site ne peut plus changer : des images ont déjà été envoyées pour lui.
-              </p>
-            )}
+      <h1 className="sr-only">{heading}</h1>
+
+      {/* What acts on the whole post stays in view: languages, Traduire, display, saving, format. */}
+      <div className="glass sticky top-3 z-30 flex flex-col gap-2 rounded-2xl p-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="tablist" aria-label="Langue" className="flex flex-wrap gap-1.5">
+            {LOCALES.map((locale) => {
+              const version = versions[locale];
+              const state = !version
+                ? "à créer"
+                : version.published
+                  ? hasChanges(version)
+                    ? "En ligne · modifié"
+                    : "En ligne"
+                  : version.id
+                    ? "Brouillon"
+                    : "Nouveau";
+              return (
+                <button
+                  key={locale}
+                  type="button"
+                  role="tab"
+                  id={`tab-${locale}`}
+                  aria-selected={tab === locale}
+                  aria-controls={`panel-${locale}`}
+                  onClick={() => setTab(locale)}
+                  className={
+                    "h-9 rounded-xl px-3.5 text-sm transition " +
+                    (tab === locale ? "bg-zinc-900 text-white" : "hover:bg-zinc-900/5")
+                  }
+                >
+                  {LOCALE_NAMES[locale]} · {state}
+                  {errors.versions?.[locale] && (
+                    <span className="ml-1 text-danger">(à corriger)</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <span id="cover-label" className="text-sm font-medium">
-          Image de couverture
-        </span>
-        <div className="flex flex-wrap items-end gap-3">
-          {cover && (
-            // eslint-disable-next-line @next/next/no-img-element -- a studio preview, not a page
-            <img
-              src={cover}
-              alt="Couverture actuelle"
-              className="h-32 w-56 rounded-xl object-cover ring-1 ring-zinc-900/10"
-            />
-          )}
-          <button
-            type="button"
-            className={buttonClass.secondary}
-            aria-describedby="cover-label"
-            disabled={busy}
-            onClick={() => coverInput.current?.click()}
-          >
-            {cover ? "Changer l’image" : "Choisir une image"}
-          </button>
-          {cover && (
-            <button
-              type="button"
-              className={buttonClass.ghost}
+          {translate && (
+            <TranslateButton
+              direction={direction}
+              translating={translating !== null}
               disabled={busy}
-              onClick={() => coverChanged(null)}
-            >
-              Retirer la couverture
-            </button>
-          )}
-          <input
-            ref={coverInput}
-            type="file"
-            accept={BLOG_IMAGE_TYPES.join(",")}
-            hidden
-            tabIndex={-1}
-            aria-hidden="true"
-            data-testid="cover-file"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = ""; // the same file can be picked again
-              void pickCover(file);
-            }}
-          />
-        </div>
-        <p className="text-xs text-muted-foreground">
-          En haut de l’article, sur sa carte dans la liste et dans les partages (WhatsApp,
-          Facebook…).
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Langue" className="flex flex-wrap gap-2">
-          {LOCALES.map((locale) => {
-            const version = versions[locale];
-            const state = !version
-              ? "à créer"
-              : version.published
-                ? hasChanges(version)
-                  ? "En ligne · modifié"
-                  : "En ligne"
-                : version.id
-                  ? "Brouillon"
-                  : "Nouveau";
-            return (
-              <button
-                key={locale}
-                type="button"
-                role="tab"
-                id={`tab-${locale}`}
-                aria-selected={tab === locale}
-                aria-controls={`panel-${locale}`}
-                onClick={() => setTab(locale)}
-                className={
-                  "h-9 rounded-full px-4 text-sm transition " +
-                  (tab === locale ? "bg-zinc-900 text-white" : "glass hover:bg-white/80")
-                }
-              >
-                {LOCALE_NAMES[locale]} · {state}
-                {errors.versions?.[locale] && (
-                  <span className="ml-1 text-danger">(à corriger)</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        {translate && (
-          <TranslateButton
-            direction={direction}
-            translating={translating !== null}
-            disabled={busy}
-            onTranslate={startTranslation}
-          />
-        )}
-      </div>
-
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-        {current ? (
-          <>
-            {current.published && (
-              <div className="glass mb-4 flex flex-col items-start gap-3 rounded-2xl p-4 text-sm">
-                <p>
-                  <strong className="font-semibold">En ligne sur {BLOG_SITE_NAMES[site]}.</strong>{" "}
-                  {hasChanges(current)
-                    ? "Vos modifications n’y sont pas encore visibles : « Publier… » les met en ligne."
-                    : "Vos modifications n’y seront visibles qu’une fois publiées (« Publier… »)."}
-                </p>
-                {actions && current.id && (
-                  <div className="flex flex-wrap gap-2">
-                    {hasChanges(current) && (
-                      <button
-                        type="button"
-                        className={buttonClass.secondary}
-                        disabled={busy}
-                        onClick={() => confirmDiscard(current)}
-                      >
-                        Annuler les modifications
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className={buttonClass.secondary + " text-danger"}
-                      disabled={busy}
-                      onClick={() => confirmUnpublish(current)}
-                    >
-                      Dépublier
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-            <VersionFields
-              key={`${tab}-${generation}`}
-              version={current}
-              errors={errors.versions?.[tab]}
-              onChange={(change) => update(tab, change)}
-              onImage={uploadImage}
-              site={site}
+              onTranslate={startTranslation}
             />
-          </>
-        ) : (
-          <div className="glass flex flex-col items-start gap-3 rounded-2xl p-6 text-sm">
-            <p>Pas encore de {VERSION_WORDS[tab]}.</p>
-            {translate && direction?.to === tab && (
-              <p className="text-muted-foreground">
-                « Traduire » la crée à partir de {versionName(direction.from)} et l’enregistre en
-                brouillon.
-              </p>
-            )}
+          )}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <DeviceSwitch device={device} onChange={setDevice} />
+            {groupId &&
+              current?.id &&
+              // The preview shows what is saved: with unsaved changes, save first.
+              (dirty ? (
+                <button
+                  type="button"
+                  className={buttonClass.ghost}
+                  disabled
+                  aria-describedby="editor-status"
+                >
+                  Aperçu
+                </button>
+              ) : (
+                <a
+                  href={`/blogs/${groupId}/apercu/${tab}`}
+                  target="_blank"
+                  rel="noopener"
+                  className={buttonClass.ghost}
+                >
+                  Aperçu
+                </a>
+              ))}
             <button
               type="button"
               className={buttonClass.secondary}
-              disabled={translating !== null}
-              onClick={() => addVersion(tab)}
-            >
-              Écrire {versionName(tab)} vous-même
-            </button>
-          </div>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-        <button type="button" className={buttonClass.secondary} onClick={onSave} disabled={busy}>
-          {saving ? "Enregistrement…" : "Enregistrer"}
-        </button>
-        {actions && (
-          <button
-            type="button"
-            className={buttonClass.primary}
-            disabled={busy || publishable.length === 0}
-            onClick={() => setChoosing(publishable.includes(tab) ? [tab] : publishable.slice(0, 1))}
-          >
-            Publier…
-          </button>
-        )}
-        {groupId &&
-          current?.id &&
-          // The preview shows what is saved: with unsaved changes, save first.
-          (dirty ? (
-            <button
-              type="button"
-              className={buttonClass.ghost}
-              disabled
-              aria-describedby="editor-status"
-            >
-              Aperçu
-            </button>
-          ) : (
-            <a
-              href={`/blogs/${groupId}/apercu/${tab}`}
-              target="_blank"
-              rel="noopener"
-              className={buttonClass.ghost}
-            >
-              Aperçu
-            </a>
-          ))}
-        <p
-          id="editor-status"
-          role="status"
-          className={"text-sm " + (failed ? "text-danger" : "text-muted-foreground")}
-        >
-          {status}
-        </p>
-      </div>
-
-      {actions && (canDeleteVersion || groupId) && (
-        <div className="flex flex-wrap items-center gap-3">
-          {canDeleteVersion && current && (
-            <button
-              type="button"
-              className={buttonClass.ghost + " text-danger"}
+              onClick={onSave}
               disabled={busy}
-              onClick={() => confirmDeleteVersion(current)}
             >
-              Supprimer cette version
+              {saving ? "Enregistrement…" : "Enregistrer"}
             </button>
-          )}
-          {groupId && (
-            <>
+            {actions && (
               <button
                 type="button"
-                className={buttonClass.ghost + " text-danger"}
-                disabled={busy || online}
-                aria-describedby={online ? "delete-post-note" : undefined}
-                onClick={confirmDeletePost}
+                className={buttonClass.primary}
+                disabled={busy || publishable.length === 0}
+                onClick={() =>
+                  setChoosing(publishable.includes(tab) ? [tab] : publishable.slice(0, 1))
+                }
               >
-                Supprimer l’article
+                Publier…
               </button>
-              {online && (
-                <p id="delete-post-note" className="text-xs text-muted-foreground">
-                  Pour supprimer l’article, dépubliez d’abord ses versions en ligne.
-                </p>
-              )}
-            </>
-          )}
+            )}
+          </div>
         </div>
-      )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {/* The text's toolbar (rich-text-editor.tsx) shows here. */}
+          <div ref={setToolbarSlot} className="min-w-0" />
+          <p
+            id="editor-status"
+            role="status"
+            className={"ml-auto text-sm " + (failed ? "text-danger" : "text-muted-foreground")}
+          >
+            {status}
+          </p>
+        </div>
+      </div>
+
+      <input
+        ref={coverInput}
+        type="file"
+        accept={BLOG_IMAGE_TYPES.join(",")}
+        hidden
+        tabIndex={-1}
+        aria-hidden="true"
+        data-testid="cover-file"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = ""; // the same file can be picked again
+          void pickCover(file);
+        }}
+      />
+
+      <div
+        role="tabpanel"
+        id={`panel-${tab}`}
+        aria-labelledby={`tab-${tab}`}
+        className="flex flex-col gap-4"
+      >
+        {current?.published && (
+          <div className="glass flex flex-col items-start gap-3 rounded-2xl p-4 text-sm">
+            <p>
+              <strong className="font-semibold">En ligne sur {BLOG_SITE_NAMES[site]}.</strong>{" "}
+              {hasChanges(current)
+                ? "Vos modifications n’y sont pas encore visibles : « Publier… » les met en ligne."
+                : "Vos modifications n’y seront visibles qu’une fois publiées (« Publier… »)."}
+            </p>
+            {actions && current.id && (
+              <div className="flex flex-wrap gap-2">
+                {hasChanges(current) && (
+                  <button
+                    type="button"
+                    className={buttonClass.secondary}
+                    disabled={busy}
+                    onClick={() => confirmDiscard(current)}
+                  >
+                    Annuler les modifications
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={buttonClass.secondary + " text-danger"}
+                  disabled={busy}
+                  onClick={() => confirmUnpublish(current)}
+                >
+                  Dépublier
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+          <DeviceFrame device={device}>
+            {current ? (
+              <VersionCanvas
+                key={`${tab}-${generation}`}
+                version={current}
+                errors={errors.versions?.[tab]}
+                cover={cover}
+                coverControls={coverControls}
+                onCoverFile={busy ? undefined : (file) => void pickCover(file)}
+                onChange={(change) => update(tab, change)}
+                onImage={uploadImage}
+                site={site}
+                toolbarSlot={toolbarSlot}
+              />
+            ) : (
+              <div className="glass flex flex-col items-start gap-3 rounded-2xl p-6 text-sm">
+                <p>Pas encore de {VERSION_WORDS[tab]}.</p>
+                {translate && direction?.to === tab && (
+                  <p className="text-muted-foreground">
+                    « Traduire » la crée à partir de {versionName(direction.from)} et l’enregistre
+                    en brouillon.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className={buttonClass.secondary}
+                  disabled={translating !== null}
+                  onClick={() => addVersion(tab)}
+                >
+                  Écrire {versionName(tab)} vous-même
+                </button>
+              </div>
+            )}
+          </DeviceFrame>
+
+          <aside
+            aria-labelledby="settings-title"
+            className="glass flex flex-col gap-4 rounded-2xl p-5 lg:sticky lg:top-36"
+          >
+            <h2 id="settings-title" className="text-base font-semibold">
+              Réglages
+            </h2>
+            {groupId ? (
+              <div className="flex flex-col gap-1">
+                <span className="text-sm font-medium">Site</span>
+                <p className="text-sm text-muted-foreground">
+                  {BLOG_SITE_NAMES[site]}
+                  {source && ` · ${BLOG_SOURCE_LABELS[source]}`}
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="post-site" className="text-sm font-medium">
+                  Site
+                </label>
+                <select
+                  id="post-site"
+                  value={site}
+                  disabled={siteLocked || busy}
+                  aria-describedby={siteLocked ? "post-site-note" : undefined}
+                  onChange={(event) => {
+                    setSite(event.target.value as BlogSite);
+                    changed();
+                  }}
+                  className={inputClass}
+                >
+                  {BLOG_SITES.map((value) => (
+                    <option key={value} value={value}>
+                      {BLOG_SITE_NAMES[value]}
+                    </option>
+                  ))}
+                </select>
+                {siteLocked && (
+                  <p id="post-site-note" className="text-xs text-muted-foreground">
+                    Le site ne peut plus changer : des images ont déjà été envoyées pour lui.
+                  </p>
+                )}
+              </div>
+            )}
+            {current && (
+              <VersionSettings
+                key={`${tab}-${generation}`}
+                version={current}
+                errors={errors.versions?.[tab]}
+                onChange={(change) => update(tab, change)}
+              />
+            )}
+            {actions && (canDeleteVersion || groupId) && (
+              <div className="flex flex-col items-start gap-1 border-t border-border pt-4">
+                {canDeleteVersion && current && (
+                  <button
+                    type="button"
+                    className={buttonClass.ghost + " -ml-4 text-danger"}
+                    disabled={busy}
+                    onClick={() => confirmDeleteVersion(current)}
+                  >
+                    Supprimer cette version
+                  </button>
+                )}
+                {groupId && (
+                  <>
+                    <button
+                      type="button"
+                      className={buttonClass.ghost + " -ml-4 text-danger"}
+                      disabled={busy || online}
+                      aria-describedby={online ? "delete-post-note" : undefined}
+                      onClick={confirmDeletePost}
+                    >
+                      Supprimer l’article
+                    </button>
+                    {online && (
+                      <p id="delete-post-note" className="text-xs text-muted-foreground">
+                        Pour supprimer l’article, dépubliez d’abord ses versions en ligne.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </aside>
+        </div>
+      </div>
 
       {actions && (
         <Modal
@@ -980,6 +1038,10 @@ export function BlogEditor({
   );
 }
 
+/** The cover's buttons, on the photo. */
+const HERO_BUTTON =
+  "glass h-8 rounded-lg px-3 text-xs font-medium text-zinc-900 transition hover:bg-white/90 disabled:opacity-50";
+
 function Field({
   id,
   label,
@@ -1012,86 +1074,232 @@ function Field({
   );
 }
 
-function VersionFields({
+/**
+ * The post's title, typed on its cover: one line that wraps (Entrée adds nothing), growing with
+ * the title.
+ */
+function TitleField({
+  id,
+  value,
+  error,
+  lang,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  error?: string;
+  lang: string;
+  onChange: (title: string) => void;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Browsers without `field-sizing` (globals.css) get the height from here.
+  useEffect(() => {
+    const element = field.current;
+    if (!element || (typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content"))) {
+      return;
+    }
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+  }, [value]);
+  return (
+    <>
+      <label htmlFor={id} className="sr-only">
+        Titre
+      </label>
+      <textarea
+        ref={field}
+        id={id}
+        lang={lang}
+        rows={1}
+        value={value}
+        placeholder="Titre de l’article"
+        onChange={(event) => onChange(event.target.value.replace(/[\r\n]+/g, " "))}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.preventDefault();
+        }}
+        className="post-hero-title post-title-field"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-note` : undefined}
+      />
+      {error && (
+        <p id={`${id}-note`} className="post-hero-error">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+const hasFiles = (event: DragEvent) => [...event.dataTransfer.types].includes("Files");
+
+/**
+ * A version as its post will look: the cover with the title typed on it (labels, date and reading
+ * time from the settings), the description as the lead paragraph, then the text.
+ */
+function VersionCanvas({
   version,
   errors,
+  cover,
+  coverControls,
+  onCoverFile,
   onChange,
   onImage,
   site,
+  toolbarSlot,
+}: {
+  version: FormVersion;
+  errors?: Partial<Record<BlogField, string>>;
+  cover: string | null;
+  /** The cover's buttons (on the photo, or in its place). */
+  coverControls: ReactNode;
+  /** A photo dropped on the cover (absent while the editor is busy). */
+  onCoverFile?: (file: File | undefined) => void;
+  onChange: (change: Partial<FormVersion>) => void;
+  onImage: (file: File) => Promise<string | null>;
+  site: BlogSite;
+  toolbarSlot: HTMLElement | null;
+}) {
+  const [over, setOver] = useState(false);
+  const id = (field: string) => `${version.locale}-${field}`;
+  const meta = heroMeta(
+    version.date,
+    estimateReadTime(version.content, version.locale),
+    version.locale,
+  );
+  return (
+    <article className="post-canvas">
+      <div
+        className={over ? "post-hero-over" : undefined}
+        onDragOver={(event) => {
+          if (!onCoverFile || !hasFiles(event)) return;
+          event.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(event) => {
+          if (!onCoverFile || !hasFiles(event)) return;
+          event.preventDefault();
+          setOver(false);
+          onCoverFile([...event.dataTransfer.files].find((file) => file.type.startsWith("image/")));
+        }}
+      >
+        <PostHero
+          cover={cover}
+          coverAlt="Couverture actuelle"
+          labels={labelList(version.labels)}
+          meta={meta}
+          title={
+            <TitleField
+              id={id("title")}
+              value={version.title}
+              error={errors?.title}
+              lang={version.locale}
+              onChange={(title) => onChange({ title })}
+            />
+          }
+        >
+          {coverControls}
+        </PostHero>
+      </div>
+      <div className="post-body">
+        <div className="flex flex-col items-start gap-1">
+          {version.description.trim() ? (
+            <p lang={version.locale} className="post-lead">
+              {version.description}
+            </p>
+          ) : (
+            <p className="post-lead post-lead-empty">
+              La description (réglages) s’affiche ici, en introduction.
+            </p>
+          )}
+          <button
+            type="button"
+            className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-zinc-900"
+            onClick={() => document.getElementById(id("description"))?.focus()}
+          >
+            Modifier la description
+          </button>
+        </div>
+        <RichTextEditor
+          key={version.revision}
+          value={version.content}
+          onChange={(content) => onChange({ content })}
+          label={`Contenu de ${versionName(version.locale)}`}
+          lang={version.locale}
+          onImage={onImage}
+          site={site}
+          toolbarSlot={toolbarSlot}
+        />
+        {errors?.content && <p className="text-sm text-danger">{errors.content}</p>}
+      </div>
+    </article>
+  );
+}
+
+/** A version's settings, beside the canvas: its date, its Google description and its labels. */
+function VersionSettings({
+  version,
+  errors,
+  onChange,
 }: {
   version: FormVersion;
   errors?: Partial<Record<BlogField, string>>;
   onChange: (change: Partial<FormVersion>) => void;
-  onImage: (file: File) => Promise<string | null>;
-  site: BlogSite;
 }) {
   const id = (field: string) => `${version.locale}-${field}`;
   const describe = (field: BlogField, hint?: string) => ({
     "aria-invalid": errors?.[field] ? true : undefined,
     "aria-describedby": errors?.[field] || hint ? `${id(field)}-note` : undefined,
   });
-  const descriptionHint = `${version.description.length} caractères · 120 à 160 conseillés (Google)`;
-  const labelsHint = "Séparées par des virgules, 10 au plus.";
+  const descriptionHint =
+    `${version.description.length} caractères · 120 à 160 conseillés. ` +
+    "Aussi en introduction, sous la couverture.";
+  const labelsHint = "Séparées par des virgules, 10 au plus. Sur la couverture.";
 
   return (
-    <div className="flex flex-col gap-4">
-      <Field id={id("title")} label="Titre" error={errors?.title}>
+    <section
+      aria-labelledby={id("settings")}
+      className="flex flex-col gap-4 border-t border-border pt-4"
+    >
+      <h3 id={id("settings")} className="text-sm font-semibold">
+        {capitalize(versionName(version.locale))}
+      </h3>
+      <Field id={id("date")} label="Date affichée" error={errors?.date}>
         <input
-          id={id("title")}
+          id={id("date")}
+          type="date"
           className={inputClass}
-          value={version.title}
-          onChange={(event) => onChange({ title: event.target.value })}
-          {...describe("title")}
+          value={version.date}
+          onChange={(event) => onChange({ date: event.target.value })}
+          {...describe("date")}
         />
       </Field>
       <Field
         id={id("description")}
-        label="Description (référencement)"
+        label="Description Google"
         hint={descriptionHint}
         error={errors?.description}
       >
         <textarea
           id={id("description")}
-          rows={3}
+          lang={version.locale}
+          rows={5}
           className={inputClass + " h-auto py-2"}
           value={version.description}
           onChange={(event) => onChange({ description: event.target.value })}
           {...describe("description", descriptionHint)}
         />
       </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id={id("labels")} label="Étiquettes" hint={labelsHint} error={errors?.labels}>
-          <input
-            id={id("labels")}
-            className={inputClass}
-            value={version.labels}
-            onChange={(event) => onChange({ labels: event.target.value })}
-            {...describe("labels", labelsHint)}
-          />
-        </Field>
-        <Field id={id("date")} label="Date affichée" error={errors?.date}>
-          <input
-            id={id("date")}
-            type="date"
-            className={inputClass}
-            value={version.date}
-            onChange={(event) => onChange({ date: event.target.value })}
-            {...describe("date")}
-          />
-        </Field>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium">Contenu</span>
-        <RichTextEditor
-          key={version.revision}
-          value={version.content}
-          onChange={(content) => onChange({ content })}
-          label={`Contenu de ${versionName(version.locale)}`}
-          onImage={onImage}
-          site={site}
+      <Field id={id("labels")} label="Étiquettes" hint={labelsHint} error={errors?.labels}>
+        <input
+          id={id("labels")}
+          lang={version.locale}
+          className={inputClass}
+          value={version.labels}
+          onChange={(event) => onChange({ labels: event.target.value })}
+          {...describe("labels", labelsHint)}
         />
-        {errors?.content && <p className="text-sm text-danger">{errors.content}</p>}
-      </div>
-    </div>
+      </Field>
+    </section>
   );
 }

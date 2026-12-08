@@ -16,7 +16,7 @@ export default async function NewBlogPostPage(props: {
 }) {
   const { site } = await props.searchParams;
   return (
-    <main className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-10 sm:px-8">
+    <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 sm:px-8">
       {/* The editor shows its own breadcrumb: it follows the post's title. */}
       {getBlogPool() ? (
         <BlogEditor
