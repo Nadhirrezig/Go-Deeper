@@ -367,8 +367,8 @@ Decisions:
   `BLANK_TEMPLATE` = "vierge"; `findBlogTemplate`). `blocks.ts`: `TemplateHints` (global attribute
   `hint` on paragraphs and headings, `keepOnSplit: false`, so Enter and a new list item carry
   none; a plugin puts `.blog-hint` on an empty hinted textblock, which `globals.css` shows as a
-  floated `::before { content: attr(data-hint) }`, the caret at its start). `cleanBlogHtml` and
-  `translateBlogVersion` run `withoutHints` first: hints are never saved nor sent to n8n.
+  floated `::before { content: attr(data-hint) }`, the caret at its start). `translateBlogVersion`
+  runs `withoutHints` first: hints are never sent to n8n (saving: see "Fixed after D4").
   `app/blogs/new/page.tsx`: without `?modele=`, `components/blog/template-gallery.tsx` (server
   component; cards with SVG drawings, `drawings.tsx` shared with the block menu; « Page blanche »
   keeps the list's `?site=`); `?modele=<id>` or `vierge` opens the editor with `template`.
@@ -384,7 +384,39 @@ Decisions:
   the table, a stand-in R2 and a stand-in workflow (gallery, each template and site, caret,
   typing, save FR only, reload, translate, « Publier… », site locked after a photo, « Page
   blanche »; no hint reached the workflow). Known: a section title stays when its section is left
-  empty; hints stay on screen after a save until the page is reloaded.
+  empty.
+- Fixed after D4 (decisions: hints kept until Publier; the template in the post's address; photos
+  deleted at confirmed actions). **Hints:** `cleanBlogHtml` keeps `data-hint` on p / h2 / h3, so a
+  draft (and `pending`) is saved with its hints and empty parts, and they come back on reload;
+  `onlineHtml` (html.ts: `withoutHints`, then trailing empty paragraphs) is what goes online:
+  `publishBlogVersions` (draft → published) and an online version's pending changes applied;
+  `pending` is null when `onlineHtml` of the changes equals what is online; the preview renders
+  `onlineHtml`. **Template:** after the first save the address is `/blogs/<id>?modele=<id>`;
+  `app/blogs/[groupId]/page.tsx` reads `?modele=` and `initialVersions` gives each missing
+  version the template's content again (date from the other version), also after `reset`
+  (Publier…). **Photos:** migration 4, `blog_unused_images` (group_id, image_id, site, noted_at;
+  PRIMARY KEY (group_id, image_id)), never read by the sites. `lib/blog/unused-images.ts`
+  (`rowImageIds` / `rowImages`, `unusedImages` (moved from publish.ts), `noteUnusedImages`: in the
+  transaction of a save, publish, unpublish with pending or discard, notes the rows' images from
+  before it, and the editor's `uploads`, that no row of the post uses now; `removeUnusedImages`:
+  after a confirmed action, notes `uploads` too, deletes from R2 the noted images no post uses,
+  forgets the notes of those still used, keeps a note when R2 refuses, never throws). A plain save
+  deletes nothing (Ctrl+Z, paste). `images.ts`: `BlogImage`, `studioImageOf`, `readUploads` (500
+  at most). The editor keeps the studio addresses it uploaded and has not reported yet
+  (`unreported`), sends them with each save (`draft.uploads`) and each action (`uploads`), and
+  forgets them once the server accepted. Actions: `withPost` runs `removeUnusedImages` when the
+  action succeeded. Tests: `blog-templates` (hints kept, `onlineHtml`), `blog-editor-db`,
+  `blog-publish` (online without hints, R2 failure kept), `blog-actions` (cover replaced online,
+  photo replaced before the first save, discard, photo used by another post, uploads at unpublish,
+  unreadable uploads), `blog-schema` (migration 4), `blog-editor-ui` (address, untouched version
+  back after reload and Publier…, uploads reported), `blog-publish-ui`; driven in Chromium against
+  a local copy of the table and a stand-in R2 (hints after save and reload, clean preview, a save
+  deleting nothing, a replaced cover deleted at Publier, a pending cover at « Annuler les
+  modifications », a cover replaced before the first save deleted at Publier, the English template
+  kept after Publier). Known: a new post left before its first save keeps its uploads in R2; a
+  photo cut from one post and pasted into another is deleted at the first post's next confirmed
+  action unless the second was saved first; photos orphaned before migration 4 stay in the
+  buckets.
 
 ## Module 2 — Flipbooks (done)
 

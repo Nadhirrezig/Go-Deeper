@@ -229,7 +229,8 @@ docker compose exec studio node --experimental-strip-types scripts/blog-migrate.
 - Both list the migrations already applied and pending, then count the posts per site, language
   and status. The password is never printed.
 - The studio needs every migration applied: after updating it, run the check and apply what is
-  pending (migration 3, the unpublished changes of online posts, came with publishing).
+  pending (migration 3, the unpublished changes of online posts, came with publishing; migration
+  4, the list of photos a post stopped using, came with their deletion from R2).
 - The pending migrations run in one transaction: if one fails, nothing changes. A migration waits at
   most 10 s for the table (vipvisa.tn holds it only while serving a page); run it again if it
   times out.
@@ -279,10 +280,14 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   site (it can still be changed until a photo is added), with both versions, French and English,
   laid out: section titles, lists and photo blocks in place, and a grey hint in each part to
   write, and in the empty title, description and labels. A hint disappears as soon as you type in
-  its part and is never saved, nor is a part left empty (a section title stays until you delete
-  it). A version nobody wrote in (or translated into) is not saved, nor offered in **Publier…**:
-  it is gone if the page is reloaded first. **Page blanche** opens an empty post (on the site of
-  the list's filter, if any).
+  its part. A draft is saved with its hints and the parts still empty, so they are there again
+  when it is reopened; they never go online: **Publier…** removes them and the parts left empty (a
+  section title stays until you delete it), and **Aperçu** shows the post without them. They are
+  never sent for translation. A version nobody wrote in (or translated into) is not saved, nor
+  offered in **Publier…**; once the post is saved, its address keeps the template
+  (`/blogs/<id>?modele=guide-visa`), so reloading the page or publishing brings that version back
+  as it was (opened from the list, the post shows the missing language as "à créer").
+  **Page blanche** opens an empty post (on the site of the list's filter, if any).
 - **Post page** (`/blogs/<id>`, `/blogs/new`): the post as it will look. A bar stays at the top:
   one tab per language, **Français** and **Anglais**, **Traduire** (below), **Ordinateur** /
   **Téléphone** (the post at a computer's width, or in a phone's frame, 390 px wide), **Aperçu**,
@@ -329,7 +334,11 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   same R2 token as the flipbooks. Each site shows it at `/api/r2/blog/<id>.webp`; the studio
   shows it at `/blog-media/<site>/<id>.webp`. Once an image is sent for a new post, its site is
   fixed. Images copied from other websites are not kept; an image or a block cut and pasted within
-  the post keeps its photos.
+  the post keeps its photos. A photo the post stops using (a cover changed or removed, a photo
+  deleted from the text or a block, a photo sent and then replaced before the first save) is not
+  deleted at **Enregistrer** (Ctrl+Z can still bring it back): it leaves its site's bucket at the
+  post's next **Publier**, **Dépublier**, **Annuler les modifications** or **Supprimer**, unless
+  another post uses it. A deletion R2 refuses is tried again at the next of these actions.
 - **Translation** (post page, needs `BLOG_TRANSLATE_URL` and `BLOG_TRANSLATE_KEY`): one
   **Traduire** button, beside the language tabs, translates the open version into the other
   language and shows which way ("FR → EN"); on the tab of a missing language, it translates the
