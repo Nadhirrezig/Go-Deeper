@@ -810,7 +810,7 @@ describe("BlogEditor: starting templates (D4)", () => {
       ),
     );
     expect(sentLocales(save)).toEqual(["fr"]);
-    // The hints go to the server, which drops them (cleanBlogHtml).
+    // The hints go to the server: the draft keeps them until it is published.
     expect(save.mock.calls[0]![0]).toMatchObject({
       site: "vipvisa",
       versions: [{ title: "Visa Schengen : le guide", content: guide.versions.fr.content }],

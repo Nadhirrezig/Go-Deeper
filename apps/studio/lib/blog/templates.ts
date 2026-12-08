@@ -7,7 +7,7 @@ import { HINT_ATTRIBUTE } from "./hints";
  * template opens the editor with both versions (French and English) filled: the section titles
  * as text, and the parts to write (paragraphs, list items, the text of an "Image + texte") empty,
  * each with a grey hint (hints.ts); photo blocks waiting for their photos; grey examples in the
- * empty title, description and labels. Nothing of the hints is saved.
+ * empty title, description and labels. The hints are saved with the draft, never put online.
  *
  * The text is written as the editor writes it (its own HTML), so a version nobody wrote in reads
  * exactly as its template (the editor does not save it, see blog-editor.tsx). No "<", ">", "&" or

@@ -5,7 +5,7 @@ import { emptyPhotoSlots } from "./block-markup";
 import { BLOG_AUTHOR, versionName } from "./draft";
 import type { BlogDraftErrors, BlogField, BlogPostDraft } from "./draft";
 import { capitalize, liveHtml, POST_COLUMNS, type PostRow } from "./editor";
-import { plainText } from "./html";
+import { onlineHtml, plainText } from "./html";
 
 /**
  * Publier / Dépublier / Annuler les modifications / Supprimer (B7). Each runs in one transaction on
@@ -127,8 +127,9 @@ function rowOf(
 }
 
 /**
- * Puts versions online: a draft becomes published (its address is fixed from then on); an online
- * version takes its pending changes. Every version must hold a title, a description and some text
+ * Puts versions online: a draft becomes published (its address is fixed from then on, its
+ * template hints and the parts left empty under them are dropped); an online version takes its
+ * pending changes. Every version must hold a title, a description and some text
  * (publishProblems); otherwise nothing changes.
  */
 export async function publishBlogVersions(
@@ -154,10 +155,13 @@ export async function publishBlogVersions(
 
     for (const row of targets) {
       if (row.status === "draft") {
+        // A template's hints stay with the draft: the site gets its content without them.
+        const content = row.content_format === "html" ? onlineHtml(row.content) : row.content;
         await client.query(
-          `UPDATE blog_posts SET status = 'published', published_at = now(), updated_at = now()
+          `UPDATE blog_posts
+              SET status = 'published', content = $2, published_at = now(), updated_at = now()
             WHERE id = $1`,
-          [row.id],
+          [row.id, content],
         );
       } else {
         await applyPending(client, row.id, row.pending!, "published");
@@ -167,7 +171,10 @@ export async function publishBlogVersions(
   });
 }
 
-/** Writes pending changes into the row (what the site shows), with `status`, and clears them. */
+/**
+ * Writes pending changes into the row (what the site shows), with `status`, and clears them.
+ * Online, the content goes without template hints (onlineHtml).
+ */
 async function applyPending(
   client: PoolClient,
   id: string,
@@ -185,7 +192,7 @@ async function applyPending(
       changes.title,
       changes.description,
       JSON.stringify(changes.labels),
-      changes.content,
+      status === "published" ? onlineHtml(changes.content) : changes.content,
       changes.date,
       changes.readTime,
       changes.coverImage,

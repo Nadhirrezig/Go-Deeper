@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withoutHints } from "../lib/blog/hints";
-import { cleanBlogHtml } from "../lib/blog/html";
+import { cleanBlogHtml, onlineHtml } from "../lib/blog/html";
 import {
   BLANK_TEMPLATE,
   BLOG_TEMPLATE_IDS,
@@ -44,6 +44,29 @@ describe("withoutHints", () => {
   });
 });
 
+describe("hints when saving and going online", () => {
+  it("keeps a paragraph's or a title's hint, escaped, and no other element's", () => {
+    expect(
+      cleanBlogHtml(
+        `<p ${hint("Écrivez <ici> & là")}></p><h3 ${hint("Une question ?")}>Q</h3><strong ${hint("x")}>gras</strong>`,
+      ),
+    ).toBe(
+      `<p ${hint("Écrivez &lt;ici&gt; &amp; là")}></p><h3 ${hint("Une question ?")}>Q</h3><strong>gras</strong>`,
+    );
+  });
+
+  it("goes online without hints, the parts left empty, nor the empty lines they leave at the end", () => {
+    expect(
+      onlineHtml(
+        cleanBlogHtml(
+          `<h2>Infos</h2><p>Texte.</p><p></p><p ${hint("Dates, lieu.")}></p><p ${hint("La suite.")}><br></p>`,
+        ),
+      ),
+    ).toBe("<h2>Infos</h2><p>Texte.</p>");
+    expect(onlineHtml("<p>Rien à retirer.</p>")).toBe("<p>Rien à retirer.</p>");
+  });
+});
+
 describe("the starting templates", () => {
   it("are found by their address; « Page blanche » and anything else are not templates", () => {
     expect(BLOG_TEMPLATES.map((template) => template.id)).toEqual([...BLOG_TEMPLATE_IDS]);
@@ -68,13 +91,15 @@ describe("the starting templates", () => {
         for (const text of texts) expect(text).not.toMatch(/[<>&" ]/);
       });
 
-      it(`${template.id} (${locale}): saved untouched, only its titles and photo blocks stay`, () => {
-        const saved = cleanBlogHtml(content);
-        expect(saved).not.toContain("data-hint");
-        expect(saved).not.toMatch(/<p><\/p>|<li>|<h3>/);
-        expect(saved.match(/<h2>/g)?.length).toBe(content.match(/<h2>/g)?.length);
-        expect(saved.match(/data-block=/g)?.length).toBe(content.match(/data-block=/g)?.length);
-        expect(withoutHints(content)).toBe(saved);
+      it(`${template.id} (${locale}): saved as it is; online, only its titles and photo blocks stay`, () => {
+        // A draft keeps its hints (the editor shows them again after a reload).
+        expect(cleanBlogHtml(content)).toBe(content);
+        const online = onlineHtml(cleanBlogHtml(content));
+        expect(online).not.toContain("data-hint");
+        expect(online).not.toMatch(/<p><\/p>|<li>|<h3>/);
+        expect(online.match(/<h2>/g)?.length).toBe(content.match(/<h2>/g)?.length);
+        expect(online.match(/data-block=/g)?.length).toBe(content.match(/data-block=/g)?.length);
+        expect(withoutHints(content)).toBe(online);
       });
     }
   }

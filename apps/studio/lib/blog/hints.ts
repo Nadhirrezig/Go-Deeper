@@ -1,7 +1,9 @@
 /**
  * A starting template's hints (D4): a paragraph or a title of a new post's text may carry one, as
  * `data-hint="…"`, shown in grey while that part is empty (the editor: blocks.ts, globals.css).
- * Hints are never saved nor translated: `withoutHints` removes them, with the parts left empty.
+ * A draft is saved with its hints (and an online version's pending changes, should a hint be pasted
+ * there), so it reads the same after a reload; they never go online (Publier, Aperçu) nor to the
+ * translation: `withoutHints` removes them, with the parts left empty.
  * No module imports here: the templates, the editor, the sanitizer and the translation read this.
  */
 

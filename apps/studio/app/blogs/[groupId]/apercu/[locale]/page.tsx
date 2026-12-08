@@ -9,7 +9,7 @@ import { getBlogPool } from "../../../../../lib/blog/db";
 import { versionName } from "../../../../../lib/blog/draft";
 import { getBlogPostGroup, type BlogPostGroup } from "../../../../../lib/blog/editor";
 import { shownVersion } from "../../../../../lib/blog/editor-view";
-import { cleanBlogHtml } from "../../../../../lib/blog/html";
+import { cleanBlogHtml, onlineHtml } from "../../../../../lib/blog/html";
 import { coverToStudio, toStudioImages } from "../../../../../lib/blog/images";
 import { heroMeta } from "../../../../../lib/blog/post-meta";
 
@@ -88,9 +88,9 @@ export default async function BlogPreviewPage(props: {
                 {shown.description && <p className="post-lead">{shown.description}</p>}
                 <div
                   className="blog-editor-content blog-content-preview"
-                  // Cleaned again here: only the editor's tags and the site's own images.
+                  // Cleaned again here: only the editor's tags and the site's own images, no template hint.
                   dangerouslySetInnerHTML={{
-                    __html: toStudioImages(cleanBlogHtml(shown.content), site),
+                    __html: toStudioImages(onlineHtml(cleanBlogHtml(shown.content)), site),
                   }}
                 />
               </div>

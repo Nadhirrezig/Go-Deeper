@@ -1,7 +1,7 @@
 import type { BlogLocale } from "@vipgroup/shared";
 import sanitizeHtml from "sanitize-html";
 import { blockAttributes } from "./block-markup";
-import { withoutHints } from "./hints";
+import { HINT_ATTRIBUTE, withoutHints } from "./hints";
 import { isSiteImageSrc } from "./images";
 import { readTimeLabel } from "./post-meta";
 
@@ -9,8 +9,9 @@ import { readTimeLabel } from "./post-meta";
  * What a post's HTML may hold once saved: what the editor makes. The sites render it as it is, so
  * everything else (scripts, styles, event handlers, other links, outside images) is removed here.
  * An image stays only as one of the site's own (`/api/r2/blog/<uuid>.webp`, see images.ts); a
- * <div> keeps only a layout block's settings (block-markup.ts). A template's hints are never
- * saved, nor the parts left empty under them (hints.ts).
+ * <div> keeps only a layout block's settings (block-markup.ts). A paragraph or a title keeps its
+ * template hint (hints.ts): a draft is saved with its hints and the parts left empty under them,
+ * and loses them only when it goes online (onlineHtml).
  */
 const CLEAN: sanitizeHtml.IOptions = {
   allowedTags: [
@@ -39,6 +40,9 @@ const CLEAN: sanitizeHtml.IOptions = {
     a: ["href", "target", "rel"],
     img: ["src", "alt"],
     div: ["data-block", "data-side"],
+    p: [HINT_ATTRIBUTE],
+    h2: [HINT_ATTRIBUTE],
+    h3: [HINT_ATTRIBUTE],
   },
   exclusiveFilter: (frame) => frame.tag === "img" && !isSiteImageSrc(frame.attribs.src ?? ""),
   allowedSchemes: ["http", "https", "mailto", "tel"],
@@ -65,12 +69,19 @@ const CLEAN: sanitizeHtml.IOptions = {
   },
 };
 
+/** Empty paragraphs at the end: the editor always keeps one (to type after a list or a title). */
+const withoutEndParagraphs = (html: string) =>
+  html.trim().replace(/(?:<p>\s*(?:<br\s*\/?>)?\s*<\/p>)+$/, "");
+
 export function cleanBlogHtml(html: string): string {
-  // The editor always keeps an empty paragraph at the end (to type after a list or a heading).
-  return sanitizeHtml(withoutHints(html), CLEAN)
-    .trim()
-    .replace(/(?:<p>\s*(?:<br \/>)?\s*<\/p>)+$/, "");
+  return withoutEndParagraphs(sanitizeHtml(html, CLEAN));
 }
+
+/**
+ * A version's saved HTML as it goes online (Publier) and as Aperçu shows it: without its template
+ * hints, nor the parts left empty under them.
+ */
+export const onlineHtml = (html: string): string => withoutEndParagraphs(withoutHints(html));
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

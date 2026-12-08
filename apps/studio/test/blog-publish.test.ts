@@ -154,6 +154,48 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
     });
   });
 
+  it("puts a template's draft online without its hints nor the parts left empty", async () => {
+    const hinted = (text: string) => `<p data-hint="${text}"></p>`;
+    const groupId = await post([
+      fr({
+        content: `${hinted("Une introduction.")}<h2>Documents</h2><p data-hint="Les documents.">Passeport</p><ul><li>${hinted("Un par ligne.")}</li></ul><h2>Délais</h2>${hinted("Le délai.")}`,
+      }),
+    ]);
+    // The draft keeps them: the editor shows them again.
+    expect((await version(groupId, "fr")).content).toContain("data-hint");
+
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    expect((await version(groupId, "fr")).content).toBe(
+      "<h2>Documents</h2><p>Passeport</p><h2>Délais</h2>",
+    );
+  });
+
+  it("puts pending changes online without hints; a hint alone is no change", async () => {
+    const groupId = await post([fr({ content: "<p>Bonjour</p>" })]);
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    const online = await version(groupId, "fr");
+    const save = async (content: string) => {
+      const now = await version(groupId, "fr");
+      await saveBlogPostDraft(pool, {
+        groupId,
+        site: "vipvisa",
+        versions: [fr({ id: now.id, updatedAt: now.updatedAt, content })],
+      });
+      return (await version(groupId, "fr")).pending;
+    };
+
+    expect(await save('<p>Bonjour</p><p data-hint="La suite."></p>')).toBeNull();
+    expect((await save('<p>Bonjour</p><p data-hint="La suite.">Suite</p>'))?.content).toBe(
+      '<p>Bonjour</p><p data-hint="La suite.">Suite</p>',
+    );
+    await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
+    expect(await version(groupId, "fr")).toMatchObject({
+      content: "<p>Bonjour</p><p>Suite</p>",
+      pending: null,
+      slug: online.slug,
+    });
+  });
+
   it("refuses a version without a description or text, and publishes nothing", async () => {
     const groupId = await post([fr(), en({ description: "", content: "<p></p>" })]);
     const result = await publishBlogVersions(pool, groupId, [

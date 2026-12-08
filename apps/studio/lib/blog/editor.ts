@@ -4,7 +4,7 @@ import type { BlogLocale, BlogPendingChanges, BlogPost, BlogSite } from "@vipgro
 import type { Pool, PoolClient } from "pg";
 import { BLOG_AUTHOR, versionName } from "./draft";
 import type { BlogDraftErrors, BlogPostDraft, SaveBlogResult, SavedBlogVersion } from "./draft";
-import { cleanBlogHtml, readTime, textToHtml } from "./html";
+import { cleanBlogHtml, onlineHtml, readTime, textToHtml } from "./html";
 import { coverToSite, toSiteImages } from "./images";
 
 /** A post and all its versions (French first), as the editor opens it. */
@@ -264,14 +264,15 @@ export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.
 
 /**
  * True when saved changes would show exactly what is online: nothing is pending then. Title and
- * description are compared trimmed, as the editor sends them (n8n's may end with a space).
+ * description are compared trimmed, as the editor sends them (n8n's may end with a space); the
+ * content as it would go online (template hints aside).
  */
 function sameAsLive(row: PostRow, changes: BlogPendingChanges): boolean {
   return (
     changes.title === row.title.trim() &&
     changes.description === row.description.trim() &&
     JSON.stringify(changes.labels) === JSON.stringify(row.labels ?? []) &&
-    changes.content === liveHtml(row) &&
+    onlineHtml(changes.content) === liveHtml(row) &&
     changes.date === row.date &&
     changes.coverImage === row.cover_image
   );

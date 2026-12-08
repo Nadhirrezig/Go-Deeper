@@ -93,7 +93,7 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
     expect(group.versions[1]!.readTime).toBe("1 min read");
   });
 
-  it("saves a post started from a template without its hints nor its parts left empty", async () => {
+  it("saves a post started from a template with its hints and its parts left empty", async () => {
     const guide = findBlogTemplate("guide-visa")!;
     const content = guide.versions.fr.content.replace(
       'data-hint="Les voyageurs concernés, ceux qui en sont dispensés, les cas particuliers."></p>',
@@ -107,10 +107,9 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const [saved] = (await load(result.groupId)).versions;
-    expect(saved!.content).not.toContain("data-hint");
-    expect(saved!.content).toMatch(
-      /^<h2>Qui doit faire la demande \?<\/h2><p>Les Tunisiens\.<\/p><h2>Les documents à fournir<\/h2><h2>/,
-    );
+    // The editor shows them again after a reload; they go when the version is published.
+    expect(saved!.content).toBe(content);
+    expect(saved!.readTime).toBe("1 min de lecture");
   });
 
   it("updates a draft loaded unchanged, and refuses one changed since", async () => {
