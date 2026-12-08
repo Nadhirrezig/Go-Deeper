@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withoutHints } from "../lib/blog/hints";
+import { withoutEmptySections, withoutHints } from "../lib/blog/hints";
 import { cleanBlogHtml, onlineHtml } from "../lib/blog/html";
 import {
   BLANK_TEMPLATE,
@@ -40,6 +40,38 @@ describe("withoutHints", () => {
     expect(withoutHints(html)).toBe(html);
     expect(withoutHints(`<p>data-hint="x" <em ${hint("y")}>z</em></p>`)).toBe(
       '<p>data-hint="x" <em>z</em></p>',
+    );
+  });
+});
+
+describe("withoutEmptySections", () => {
+  const empty = (text: string) => `<p ${hint(text)}></p>`;
+
+  it("drops a section title over hints nobody wrote in, up to the next title of its level", () => {
+    expect(
+      withoutEmptySections(
+        `<h2>Qui ?</h2>${empty("Les voyageurs.")}<p></p><h2>Documents</h2><ul><li>${empty("Un par ligne.")}</li></ul><h2>Délais</h2><p ${hint("Le délai.")}>Dix jours.</p>`,
+      ),
+    ).toBe(`<h2>Délais</h2><p ${hint("Le délai.")}>Dix jours.</p>`);
+  });
+
+  it("drops a section whose questions are all empty, keeps one with a written question", () => {
+    const faq = (question: string) =>
+      `<h2>Questions</h2><h3 ${hint("Une question ?")}>${question}</h3>${empty("La réponse.")}`;
+    expect(withoutEmptySections(`<p>Intro.</p>${faq("")}`)).toBe("<p>Intro.</p>");
+    expect(withoutEmptySections(faq("Combien ?"))).toBe(faq("Combien ?"));
+    // A written subtitle over an empty part goes; its section, then empty, too.
+    expect(withoutEmptySections(`<h2>Infos</h2><h3>Sous-titre</h3>${empty("x")}<h2>Fin</h2>`)).toBe(
+      "<h2>Fin</h2>",
+    );
+  });
+
+  it("keeps a section holding a photo block, or a title the team placed with no hint after it", () => {
+    const block = `<div data-block="image-text" data-side="right"><div>${empty("Le conseil.")}</div><figure><img src="/api/r2/blog/x.webp" alt=""></figure></div>`;
+    const html = `<h2>Conseil</h2>${block}<h2>Ma section</h2><h2>Autre</h2>${empty("x")}`;
+    expect(withoutEmptySections(html)).toBe(`<h2>Conseil</h2>${block}<h2>Ma section</h2>`);
+    expect(withoutEmptySections("<h2>Sans indication</h2><p></p>")).toBe(
+      "<h2>Sans indication</h2><p></p>",
     );
   });
 });
@@ -91,15 +123,16 @@ describe("the starting templates", () => {
         for (const text of texts) expect(text).not.toMatch(/[<>&" ]/);
       });
 
-      it(`${template.id} (${locale}): saved as it is; online, only its titles and photo blocks stay`, () => {
+      it(`${template.id} (${locale}): saved as it is; online, only its photo blocks and their titles stay`, () => {
         // A draft keeps its hints (the editor shows them again after a reload).
         expect(cleanBlogHtml(content)).toBe(content);
         const online = onlineHtml(cleanBlogHtml(content));
         expect(online).not.toContain("data-hint");
         expect(online).not.toMatch(/<p><\/p>|<li>|<h3>/);
-        expect(online.match(/<h2>/g)?.length).toBe(content.match(/<h2>/g)?.length);
         expect(online.match(/data-block=/g)?.length).toBe(content.match(/data-block=/g)?.length);
-        expect(withoutHints(content)).toBe(online);
+        // A title stays only over a photo block (its section is not empty).
+        expect(online).not.toMatch(/<\/h2>(?!<div data-block=)/);
+        expect(withoutHints(withoutEmptySections(content))).toBe(online);
       });
     }
   }

@@ -75,6 +75,13 @@ describe("publishProblems / rowImageIds", () => {
     expect(publishProblems({ title: "T", description: "D", content: "<p>x</p>" })).toEqual({});
   });
 
+  it("counts no text in a template's titles over sections nobody wrote in", () => {
+    const untouched = `<h2>Documents</h2><p data-hint="Un par ligne."></p>`;
+    expect(publishProblems({ title: "T", description: "D", content: untouched })).toEqual({
+      content: "Ajoutez le texte de l’article avant de publier.",
+    });
+  });
+
   it("waits for every photo of the layout blocks", () => {
     const block = (photo: string) =>
       `<div data-block="photos"><figure>${photo}</figure><figure><img src="${siteImg(IMG_A)}" alt=""></figure></div>`;
@@ -155,7 +162,7 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
     });
   });
 
-  it("puts a template's draft online without its hints nor the parts left empty", async () => {
+  it("puts a template's draft online without its hints, the parts left empty, nor empty sections", async () => {
     const hinted = (text: string) => `<p data-hint="${text}"></p>`;
     const groupId = await post([
       fr({
@@ -166,9 +173,8 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
     expect((await version(groupId, "fr")).content).toContain("data-hint");
 
     await publishBlogVersions(pool, groupId, [await ref(groupId, "fr")]);
-    expect((await version(groupId, "fr")).content).toBe(
-      "<h2>Documents</h2><p>Passeport</p><h2>Délais</h2>",
-    );
+    // « Délais » was left empty: its title goes too.
+    expect((await version(groupId, "fr")).content).toBe("<h2>Documents</h2><p>Passeport</p>");
   });
 
   it("puts pending changes online without hints; a hint alone is no change", async () => {

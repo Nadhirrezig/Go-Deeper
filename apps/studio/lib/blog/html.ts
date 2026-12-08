@@ -1,7 +1,7 @@
 import type { BlogLocale } from "@vipgroup/shared";
 import sanitizeHtml from "sanitize-html";
 import { blockAttributes } from "./block-markup";
-import { HINT_ATTRIBUTE, withoutHints } from "./hints";
+import { HINT_ATTRIBUTE, withoutEmptySections, withoutHints } from "./hints";
 import { isSiteImageSrc } from "./images";
 import { readTimeLabel } from "./post-meta";
 
@@ -79,9 +79,10 @@ export function cleanBlogHtml(html: string): string {
 
 /**
  * A version's saved HTML as it goes online (Publier) and as Aperçu shows it: without its template
- * hints, nor the parts left empty under them.
+ * hints, the parts left empty under them, nor the titles of the sections nobody wrote in.
  */
-export const onlineHtml = (html: string): string => withoutEndParagraphs(withoutHints(html));
+export const onlineHtml = (html: string): string =>
+  withoutEndParagraphs(withoutHints(withoutEmptySections(html)));
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

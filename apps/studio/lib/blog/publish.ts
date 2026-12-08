@@ -45,7 +45,8 @@ export function publishProblems(fields: {
     problems.description =
       "Ajoutez une description avant de publier : elle s’affiche sur la carte de l’article et dans Google.";
   }
-  if (!plainText(fields.content)) {
+  // As it would go online: a template's titles over empty sections are no text.
+  if (!plainText(onlineHtml(fields.content))) {
     problems.content = "Ajoutez le texte de l’article avant de publier.";
   } else if (emptyPhotoSlots(fields.content)) {
     problems.content =
