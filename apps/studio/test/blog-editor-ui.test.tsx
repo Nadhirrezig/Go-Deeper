@@ -5,6 +5,8 @@ import type { BlogLocale } from "@vipgroup/shared";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { BlogEditor, type EditorPost } from "../components/blog/blog-editor";
 import type { SaveBlogResult } from "../lib/blog/draft";
+import type { BlogEditorActions, BlogEditorResult } from "../lib/blog/editor-view";
+import { BLOG_TEMPLATES, findBlogTemplate } from "../lib/blog/templates";
 import type { TranslateResult } from "../lib/blog/translate";
 
 type Save = (draft: unknown) => Promise<SaveBlogResult>;
@@ -726,5 +728,183 @@ describe("BlogEditor: the canvas (D3)", () => {
     await user.click(screen.getByRole("tab", { name: /Anglais/ }));
     await user.click(screen.getByRole("button", { name: "Écrire la version anglaise vous-même" }));
     expect(frame()).toBe("phone");
+  });
+});
+
+describe("BlogEditor: starting templates (D4)", () => {
+  type Props = Parameters<typeof BlogEditor>[0];
+  type Translate = NonNullable<Props["translate"]>;
+  const guide = findBlogTemplate("guide-visa")!;
+  const start = (props: Partial<Props> = {}) =>
+    render(
+      <BlogEditor
+        post={{ site: guide.site, versions: {} }}
+        template={guide}
+        save={okSave()}
+        {...props}
+      />,
+    );
+  const content = (locale: BlogLocale) =>
+    screen.getByLabelText(
+      `Contenu de la ${locale === "fr" ? "version française" : "version anglaise"}`,
+    ) as HTMLTextAreaElement;
+  const tabs = () => screen.getAllByRole("tab").map((tab) => tab.textContent);
+  const placeholder = (label: string) => screen.getByLabelText(label).getAttribute("placeholder");
+  /** Answers with a row for each version sent. */
+  const echoSave = () =>
+    vi.fn<Save>(async (draft) => ({
+      ok: true,
+      groupId: "g-t",
+      versions: (draft as { versions: { locale: BlogLocale }[] }).versions.map((version) => ({
+        locale: version.locale,
+        id: `row-${version.locale}`,
+        updatedAt: "2026-12-08T10:00:00.000Z",
+        pending: false,
+      })),
+    }));
+  const sentLocales = (save: ReturnType<typeof echoSave>, call = 0) =>
+    (save.mock.calls[call]![0] as { versions: { locale: BlogLocale }[] }).versions.map(
+      (version) => version.locale,
+    );
+
+  it("each template is made for its own site", () => {
+    expect(BLOG_TEMPLATES.map((template) => [template.id, template.site])).toEqual([
+      ["guide-visa", "vipvisa"],
+      ["recit-de-voyage", "goexperience"],
+      ["evenement", "vipdestinations"],
+    ]);
+  });
+
+  it("starts both versions from the template, each with its own grey examples", async () => {
+    const user = userEvent.setup();
+    start();
+    expect(tabs()).toEqual(["Français · Nouveau", "Anglais · Nouveau"]);
+    expect((screen.getByLabelText("Site") as HTMLSelectElement).value).toBe("vipvisa");
+    expect(content("fr").value).toBe(guide.versions.fr.content);
+    expect(placeholder("Titre")).toBe(guide.versions.fr.hints.title);
+    expect(placeholder("Description Google")).toBe(guide.versions.fr.hints.description);
+    expect(placeholder("Étiquettes")).toBe(guide.versions.fr.hints.labels);
+    // The lead shows the description's example until the description is written.
+    const lead = () => screen.queryByText(guide.versions.fr.hints.description, { selector: "p" });
+    expect(lead()?.className).toContain("post-lead-empty");
+    await user.type(screen.getByLabelText("Description Google"), "Le guide du visa.");
+    expect(lead()).toBeNull();
+    expect(screen.getByText("Le guide du visa.", { selector: ".post-lead" })).toBeTruthy();
+
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    expect(content("en").value).toBe(guide.versions.en.content);
+    expect(placeholder("Titre")).toBe(guide.versions.en.hints.title);
+    expect(placeholder("Étiquettes")).toBe(guide.versions.en.hints.labels);
+  });
+
+  it("saves the version written in; the template's other version waits", async () => {
+    const user = userEvent.setup();
+    const save = echoSave();
+    start({ save });
+    await user.type(screen.getByLabelText("Titre"), "Visa Schengen : le guide");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Brouillon enregistré. La version anglaise du modèle sera enregistrée dès que vous y écrirez, ou que vous la traduirez.",
+      ),
+    );
+    expect(sentLocales(save)).toEqual(["fr"]);
+    // The hints go to the server, which drops them (cleanBlogHtml).
+    expect(save.mock.calls[0]![0]).toMatchObject({
+      site: "vipvisa",
+      versions: [{ title: "Visa Schengen : le guide", content: guide.versions.fr.content }],
+    });
+    expect(tabs()).toEqual(["Français · Brouillon", "Anglais · Nouveau"]);
+
+    // Once something is written in it, the English version is saved too.
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    await user.type(screen.getByLabelText("Titre"), "Schengen visa: the guide");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(sentLocales(save, 1)).toEqual(["fr", "en"]);
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe("Brouillon enregistré."),
+    );
+  });
+
+  it("sends both versions when nothing is written yet: saving says what is missing", async () => {
+    const user = userEvent.setup();
+    const save = echoSave();
+    start({ save });
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    expect(save).not.toHaveBeenCalled();
+    expect(tabs()).toEqual(["Français · Nouveau(à corriger)", "Anglais · Nouveau(à corriger)"]);
+  });
+
+  it("offers the written versions only to « Publier… »", async () => {
+    const user = userEvent.setup();
+    const action = () =>
+      vi.fn<(input: unknown) => Promise<BlogEditorResult>>(async () => ({
+        ok: true,
+        post: null,
+      }));
+    const actions = {
+      publish: action(),
+      unpublish: action(),
+      discard: action(),
+      deleteVersion: action(),
+      deletePost: action(),
+    } satisfies BlogEditorActions;
+    start({ actions, leave: vi.fn() });
+    await user.type(screen.getByLabelText("Titre"), "Visa Schengen : le guide");
+    await user.click(screen.getByRole("button", { name: "Publier…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(1);
+    expect(within(dialog).getByText("La version française")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Publier" }));
+    await waitFor(() => expect(actions.publish).toHaveBeenCalledTimes(1));
+    expect(actions.publish.mock.calls[0]![0]).toMatchObject({
+      locales: ["fr"],
+      draft: { versions: [{ locale: "fr" }] },
+    });
+  });
+
+  it("translates into the untouched version without asking; once written in, it asks", async () => {
+    const user = userEvent.setup();
+    const translate = vi.fn<Translate>(async () => ({
+      ok: true,
+      fields: {
+        title: "Schengen visa: the guide",
+        description: "",
+        labels: [],
+        content: "<p>Hello</p>",
+        missingImages: 0,
+        missingBlocks: 0,
+        unsure: [],
+      },
+    }));
+    const save = echoSave();
+    start({ save, translate });
+    await user.type(screen.getByLabelText("Titre"), "Visa Schengen : le guide");
+    await user.click(
+      screen.getByRole("button", { name: /Traduire la version française en anglais/ }),
+    );
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sentLocales(save)).toEqual(["fr", "en"]);
+    expect(content("en").value).toBe("<p>Hello</p>");
+
+    // A template version written in is asked about first.
+    cleanup();
+    start({ translate });
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    await user.type(content("en"), " My intro.");
+    await user.click(screen.getByRole("tab", { name: /Français/ }));
+    await user.type(screen.getByLabelText("Titre"), "Visa Schengen : le guide");
+    await user.click(
+      screen.getByRole("button", { name: /Traduire la version française en anglais/ }),
+    );
+    expect(
+      within(screen.getByRole("dialog")).getByRole("heading", {
+        name: "Remplacer la version anglaise ?",
+      }),
+    ).toBeTruthy();
   });
 });

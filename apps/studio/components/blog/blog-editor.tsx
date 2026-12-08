@@ -20,6 +20,7 @@ import type {
   EditorVersion,
 } from "../../lib/blog/editor-view";
 import { estimateReadTime, heroMeta, labelList } from "../../lib/blog/post-meta";
+import type { BlogTemplate, TemplateVersion } from "../../lib/blog/templates";
 import type { TranslateActionResult, TranslateField } from "../../lib/blog/translate";
 import { Breadcrumb } from "../ui/breadcrumb";
 import { buttonClass, inputClass } from "../ui/button";
@@ -43,6 +44,8 @@ interface FormVersion extends Omit<EditorVersion, "labels"> {
   revision: number;
   /** Changed here since it was loaded or saved. */
   edited: boolean;
+  /** The starting template it was made from (D4): its grey hints, and its text as it came. */
+  template?: TemplateVersion;
 }
 
 /** A question asked before an action that cannot be undone. */
@@ -126,7 +129,14 @@ const emptyVersion = (locale: BlogLocale, date: string): FormVersion => ({
   revision: 0,
 });
 
-function initialVersions(post: EditorPost): Partial<Record<BlogLocale, FormVersion>> {
+/**
+ * The versions to edit: the post's; a new post starts with its French version, or with both when
+ * made from a template (D4).
+ */
+function initialVersions(
+  post: EditorPost,
+  template?: BlogTemplate,
+): Partial<Record<BlogLocale, FormVersion>> {
   const versions: Partial<Record<BlogLocale, FormVersion>> = {};
   for (const locale of LOCALES) {
     const version = post.versions[locale];
@@ -139,9 +149,41 @@ function initialVersions(post: EditorPost): Partial<Record<BlogLocale, FormVersi
       };
     }
   }
-  // A new post starts with its French version.
-  if (!versions.fr && !versions.en) versions.fr = emptyVersion("fr", today());
+  if (versions.fr || versions.en) return versions;
+  if (!template) return { fr: emptyVersion("fr", today()) };
+  for (const locale of LOCALES) {
+    const start = template.versions[locale];
+    versions[locale] = {
+      ...emptyVersion(locale, today()),
+      content: start.content,
+      template: start,
+    };
+  }
   return versions;
+}
+
+/**
+ * A version still as its template made it: nothing written in it, never saved. Replacing it loses
+ * nothing, and it is saved only once something is written in it (or translated into it).
+ */
+const untouched = (version: FormVersion) =>
+  Boolean(
+    version.template &&
+    !version.id &&
+    !version.title.trim() &&
+    !version.description.trim() &&
+    !version.labels.trim() &&
+    version.content === version.template.content,
+  );
+
+/**
+ * The versions "Enregistrer" and "Publier…" take: all, but a template's untouched version, which
+ * waits (when every version is untouched, all go: saving says what is missing).
+ */
+function toSave(from: Versions): FormVersion[] {
+  const present = LOCALES.flatMap((locale) => from[locale] ?? []);
+  const written = present.filter((version) => !untouched(version));
+  return written.length ? written : present;
 }
 
 const other = (locale: BlogLocale): BlogLocale => (locale === "fr" ? "en" : "fr");
@@ -162,6 +204,7 @@ const versionNames = (locales: BlogLocale[]) => locales.map(versionName).join(" 
  */
 export function BlogEditor({
   post,
+  template,
   save,
   actions,
   upload = uploadImageRequest,
@@ -169,6 +212,8 @@ export function BlogEditor({
   leave = (href) => window.location.assign(href),
 }: {
   post: EditorPost;
+  /** A new post's starting template (D4): both versions start from it. */
+  template?: BlogTemplate;
   save: (draft: unknown) => Promise<SaveBlogResult>;
   /** Publier, Dépublier, Annuler les modifications, Supprimer; absent, those buttons are not shown. */
   actions?: BlogEditorActions;
@@ -182,14 +227,16 @@ export function BlogEditor({
   const [groupId, setGroupId] = useState(post.groupId);
   const [site, setSite] = useState(post.site);
   const [source, setSource] = useState(post.source);
-  const [versions, setVersions] = useState(() => initialVersions(post));
+  const [versions, setVersions] = useState(() => initialVersions(post, template));
   /** Bumped when the post is reloaded from the server: the fields start afresh. */
   const [generation, setGeneration] = useState(0);
   const [acting, startActing] = useTransition();
   const [working, setWorking] = useState<string>();
   const [choosing, setChoosing] = useState<BlogLocale[] | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [tab, setTab] = useState<BlogLocale>(() => (initialVersions(post).fr ? "fr" : "en"));
+  const [tab, setTab] = useState<BlogLocale>(() =>
+    initialVersions(post, template).fr ? "fr" : "en",
+  );
   const [errors, setErrors] = useState<BlogDraftErrors>({});
   const [dirty, setDirty] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -296,39 +343,44 @@ export function BlogEditor({
     if (first) setTab(first);
   }
 
-  /** The post as saved: every version (an online one's changes are kept apart by the server). */
+  /**
+   * The post as saved: its versions (an online one's changes are kept apart by the server), but a
+   * template's untouched one.
+   */
   function draftOf(from: Versions) {
     return {
       groupId,
       site,
-      versions: LOCALES.flatMap((locale) => {
-        const version = from[locale];
-        return version
-          ? [
-              {
-                id: version.id,
-                updatedAt: version.updatedAt,
-                locale: version.locale,
-                title: version.title,
-                description: version.description,
-                labels: version.labels.split(","),
-                date: version.date,
-                content: version.content,
-              },
-            ]
-          : [];
-      }),
+      versions: toSave(from).map((version) => ({
+        id: version.id,
+        updatedAt: version.updatedAt,
+        locale: version.locale,
+        title: version.title,
+        description: version.description,
+        labels: version.labels.split(","),
+        date: version.date,
+        content: version.content,
+      })),
       coverImage: cover,
     };
   }
 
-  /** What "Enregistrer" says once saved. */
-  const savedNotice = (from: Versions) => (saved: SavedBlogVersion[]) =>
-    saved.some((version) => version.pending)
+  /** What "Enregistrer" says once saved (and which template version waits, if any). */
+  const savedNotice = (from: Versions) => (saved: SavedBlogVersion[]) => {
+    const done = saved.some((version) => version.pending)
       ? "Enregistré. Les modifications d’une version en ligne restent invisibles sur le site jusqu’à « Publier »."
       : saved.some((version) => !from[version.locale]?.published)
         ? "Brouillon enregistré."
         : "Enregistré.";
+    const sent = toSave(from);
+    const waiting = LOCALES.filter((locale) => {
+      const version = from[locale];
+      return version && !sent.includes(version);
+    });
+    return waiting.length
+      ? `${done} ${capitalize(versionNames(waiting))} du modèle sera enregistrée dès que vous y écrirez, ou que vous la traduirez.`
+      : done;
+  };
 
   /** Saves `from` (the versions on screen, or about to be), then says `noticeFor` the result. */
   function saveVersions(
@@ -412,15 +464,16 @@ export function BlogEditor({
     updatedAt: version.updatedAt!,
   });
 
+  /** The versions "Publier…" shows: a template's untouched version waits. */
+  const offered = toSave(versions);
   /** Versions "Publier…" can put online: drafts, and online ones with changes. */
-  const publishable = LOCALES.filter((locale) => {
-    const version = versions[locale];
-    return version && (!version.published || hasChanges(version));
-  });
+  const publishable = offered
+    .filter((version) => !version.published || hasChanges(version))
+    .map((version) => version.locale);
 
   function publish(locales: BlogLocale[]) {
     setChoosing(null);
-    const saveFirst = dirty || !groupId || all.some((version) => !version.id);
+    const saveFirst = dirty || !groupId || offered.some((version) => !version.id);
     const draft = draftOf(versions);
     if (saveFirst) {
       const checked = checkBlogDraft(draft);
@@ -430,7 +483,7 @@ export function BlogEditor({
       "Publication…",
       () =>
         actions!.publish(
-          saveFirst ? { draft, locales } : { groupId, versions: all.map(ref), locales },
+          saveFirst ? { draft, locales } : { groupId, versions: offered.map(ref), locales },
         ),
       `Publié sur ${BLOG_SITE_NAMES[site]} : ${versionNames(locales)}.`,
     );
@@ -515,7 +568,7 @@ export function BlogEditor({
    */
   function startTranslation(direction: TranslationDirection) {
     const target = versions[direction.to];
-    if (!target || !hasText(target)) return void translateVersion(direction);
+    if (!target || !hasText(target) || untouched(target)) return void translateVersion(direction);
     setConfirmation({
       title: `Remplacer ${versionName(direction.to)} ?`,
       text:
@@ -963,7 +1016,7 @@ export function BlogEditor({
           >
             <fieldset className="flex flex-col gap-2">
               <legend className="sr-only">Versions</legend>
-              {all.map((version) => {
+              {offered.map((version) => {
                 const done = !publishable.includes(version.locale);
                 return (
                   <label
@@ -1083,12 +1136,15 @@ function TitleField({
   value,
   error,
   lang,
+  placeholder = "Titre de l’article",
   onChange,
 }: {
   id: string;
   value: string;
   error?: string;
   lang: string;
+  /** Grey while empty: a template's example (D4), else "Titre de l’article". */
+  placeholder?: string;
   onChange: (title: string) => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
@@ -1112,7 +1168,7 @@ function TitleField({
         lang={lang}
         rows={1}
         value={value}
-        placeholder="Titre de l’article"
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value.replace(/[\r\n]+/g, " "))}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.preventDefault();
@@ -1194,6 +1250,7 @@ function VersionCanvas({
               value={version.title}
               error={errors?.title}
               lang={version.locale}
+              placeholder={version.template?.hints.title}
               onChange={(title) => onChange({ title })}
             />
           }
@@ -1208,8 +1265,12 @@ function VersionCanvas({
               {version.description}
             </p>
           ) : (
-            <p className="post-lead post-lead-empty">
-              La description (réglages) s’affiche ici, en introduction.
+            <p
+              className="post-lead post-lead-empty"
+              lang={version.template ? version.locale : undefined}
+            >
+              {version.template?.hints.description ??
+                "La description (réglages) s’affiche ici, en introduction."}
             </p>
           )}
           <button
@@ -1286,6 +1347,7 @@ function VersionSettings({
           rows={5}
           className={inputClass + " h-auto py-2"}
           value={version.description}
+          placeholder={version.template?.hints.description}
           onChange={(event) => onChange({ description: event.target.value })}
           {...describe("description", descriptionHint)}
         />
@@ -1296,6 +1358,7 @@ function VersionSettings({
           lang={version.locale}
           className={inputClass}
           value={version.labels}
+          placeholder={version.template?.hints.labels}
           onChange={(event) => onChange({ labels: event.target.value })}
           {...describe("labels", labelsHint)}
         />

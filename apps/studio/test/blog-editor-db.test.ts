@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { BlogVersionDraft } from "../lib/blog/draft";
 import { getBlogPostGroup, saveBlogPostDraft } from "../lib/blog/editor";
 import { migrateBlog } from "../lib/blog/schema";
+import { findBlogTemplate } from "../lib/blog/templates";
 
 /**
  * Loading and saving a post from the editor, on a real server when TEST_DATABASE_URL is set (see
@@ -90,6 +91,26 @@ describe.skipIf(!url)("blog editor (PostgreSQL)", () => {
       publishedAt: null,
     });
     expect(group.versions[1]!.readTime).toBe("1 min read");
+  });
+
+  it("saves a post started from a template without its hints nor its parts left empty", async () => {
+    const guide = findBlogTemplate("guide-visa")!;
+    const content = guide.versions.fr.content.replace(
+      'data-hint="Les voyageurs concernés, ceux qui en sont dispensés, les cas particuliers."></p>',
+      'data-hint="Les voyageurs concernés, ceux qui en sont dispensés, les cas particuliers.">Les Tunisiens.</p>',
+    );
+    const result = await saveBlogPostDraft(
+      pool,
+      { site: guide.site, versions: [fr({ content })] },
+      ids,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const [saved] = (await load(result.groupId)).versions;
+    expect(saved!.content).not.toContain("data-hint");
+    expect(saved!.content).toMatch(
+      /^<h2>Qui doit faire la demande \?<\/h2><p>Les Tunisiens\.<\/p><h2>Les documents à fournir<\/h2><h2>/,
+    );
   });
 
   it("updates a draft loaded unchanged, and refuses one changed since", async () => {
