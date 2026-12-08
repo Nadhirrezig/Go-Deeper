@@ -274,14 +274,23 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   status (a post with a draft version shows under Brouillon) and source; 50 posts per page, the
   most recently changed first. Click a title to open the post; **Nouvel article** starts one (on
   the site of the current filter).
-- **Post page** (`/blogs/<id>`, `/blogs/new`): the site (chosen once, for a new post), then one tab
-  per language, **Français** and **Anglais**, each with its title, description, labels, date and
-  content in a Word-like editor (bold, italic,
-  underline, section titles, lists, quote, link) with two layout blocks from its toolbar: **Image +
-  texte** (a photo beside a text; **Photo à gauche** / **Photo à droite**) and **Deux photos** (side
-  by side, each with an optional caption). A block's photo is added with a click or by dropping a
-  file on its place; on a phone, a block's parts show one under the other, the text first. A
-  missing language's tab offers **Écrire la version … vous-même** (or **Traduire**, below).
+- **Post page** (`/blogs/<id>`, `/blogs/new`): the post as it will look. A bar stays at the top:
+  one tab per language, **Français** and **Anglais**, **Traduire** (below), **Ordinateur** /
+  **Téléphone** (the post at a computer's width, or in a phone's frame, 390 px wide), **Aperçu**,
+  **Enregistrer**, **Publier…** and the formatting buttons. The cover is the post's header: the
+  photo across the top with the labels, the title (typed right on it), the date and the reading
+  time; the description follows as the introduction. **Réglages**, on the right: the site (chosen
+  once, for a new post), then the open version's date, **Description Google** (also the
+  introduction) and labels (also on the cover). The text is written in a Word-like editor (bold,
+  italic, underline, section titles, lists, quote, link). **+ Ajouter** (in the bar, or **+**
+  beside the block holding the cursor) shows the blocks, each with a small drawing: Texte, Titre
+  de section, Sous-titre de section, Liste à puces, Liste numérotée, Citation, Image, **Image +
+  texte** (a photo beside a text; **Photo à gauche** / **Photo à droite**) and **Deux photos**
+  (side by side, each with an optional caption). A block moves with **↑** / **↓** beside it,
+  Alt+Maj+↑ / Alt+Maj+↓, or by dragging its **⠿** handle. A block's photo is added with a click or
+  by dropping a file on its place; on a phone, a block's parts show one under the other, the text
+  first. A missing language's tab offers **Écrire la version … vous-même** (or **Traduire**,
+  below).
   **Enregistrer** saves both versions together, author "VIP Group"; the HTML is cleaned first. The
   post's address (slug) is made from the title, never typed: "-2", "-3"… when the site already has
   one in that language; it follows the title until the version is first published, then never
@@ -295,14 +304,17 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   changes apart ("En ligne · modifié"), the site goes on showing the published text until
   **Publier…** again; **Annuler les modifications** goes back to what is online. **Dépublier**
   takes a version off its site (it becomes a draft again, with its changes). **Aperçu** opens the
-  saved version in a new tab as the site will show it (its unpublished changes included).
+  saved version in a new tab (its unpublished changes included) in the new design, with its own
+  **Ordinateur** / **Téléphone**; the sites take this design over later, and until then show a
+  block's parts one under the other.
   **Supprimer cette version** deletes a draft version when the post has two; **Supprimer
   l’article** deletes the post, all its versions and the images only it used (from its site's
   bucket), and is refused while a version is online. Every one of these asks first. vipvisa.tn
   shows a change at once; GO Experience and VIP Destinations show their posts from B9 / B10.
-- **Images** (post page): **Image de couverture** (shown at the top of the post, on its card and in
-  shared links) and **Image** in the editor's toolbar, which also asks for a one-line description;
-  an image file can also be dropped or pasted into the text. JPG, PNG, WebP, GIF or AVIF, 10 MB at
+- **Images** (post page): the cover (**Ajouter une photo de couverture**, or a photo dropped on the
+  header; **Changer la photo** / **Retirer la couverture** on it), shown at the top of the post, on
+  its card and in shared links, and **Image** in **+ Ajouter**, which also asks for a one-line
+  description; an image file can also be dropped or pasted into the text. JPG, PNG, WebP, GIF or AVIF, 10 MB at
   most; the studio stores it as WebP, at most 1600 px wide, upright, without its metadata, in the
   post's site bucket (`blog/<id>.webp` in `vipvisa`, `goexperience` or `vipdestinations`), with the
   same R2 token as the flipbooks. Each site shows it at `/api/r2/blog/<id>.webp`; the studio

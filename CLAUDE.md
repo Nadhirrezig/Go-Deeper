@@ -318,6 +318,40 @@ Decisions:
   (build a post, publish refused while a photo is missing, save, reload, preview at computer and
   phone widths, translate, publish; a file dropped on a place and into a block's text, Backspace in
   a caption, a block selected, cut and pasted).
+- Done in D3 (choices made for Nadhir to confirm: the title is typed on the cover; the description
+  is edited in "Réglages" as "Description Google" and shown as the lead; "+ Ajouter" replaces the
+  toolbar's insert buttons; the handle follows the cursor's block; phone width 390 px; the preview
+  has its own switch). `lib/blog/blocks.ts`: `BlockKind`, `newBlock`, `insertBlock` (was
+  `insertLayoutBlock`), `currentTopBlock`, `canMoveBlock` / `moveBlock` (swaps a top-level block
+  with its neighbour, the cursor or the selected block moving with it; the empty paragraph Tiptap
+  keeps at the end is neither moved nor moved past), `BlockMoves` (Alt+Shift+↑/↓),
+  `startBlockDrag` / `endBlockDrag` (the handle hands ProseMirror its own drag, `view.dragging`
+  with the block's NodeSelection, so a drop moves the block). `lib/blog/post-meta.ts` (no runtime
+  imports: `readTimeLabel`, also the server's `readTime`; `estimateReadTime`; `postDate` "3 déc.
+  2026" / "3 Dec 2026" in UTC, "" for a day that does not exist; `labelList`; `heroMeta`).
+  Components: `block-menu.tsx` (`BLOCK_CHOICES`: 9 blocks with SVG drawings, photo blocks only
+  when uploads work; `role="menu"`, arrows on its 3 columns, Home / End, Escape back to its button,
+  Tab or a click elsewhere closes), `post-hero.tsx` (`PostHero`, no hooks: the preview renders it
+  on the server), `device-view.tsx` (`DeviceSwitch`, `DeviceFrame` with `data-device`,
+  `DevicePreview`). `rich-text-editor.tsx`: `toolbarSlot` portals the toolbar into the editor's
+  top bar; the gutter beside the cursor's block ("Ajouter un bloc ici", ⠿, "Monter le bloc",
+  "Descendre le bloc"; "+" alone when the block cannot move), placed from `nodeDOM` on every
+  transaction and resize, shown while the editor has the focus, without a slide (a drag pressed
+  on a sliding handle never ended in headless Chromium). `blog-editor.tsx`: a sticky top bar (tabs,
+  Traduire, Ordinateur / Téléphone, Aperçu, Enregistrer, Publier…, toolbar, status);
+  `VersionCanvas` (`PostHero` with `TitleField`, a one-line textarea sized by `field-sizing:
+  content` or by script; the cover's buttons on the photo, or "Ajouter une photo de couverture" in
+  its place; a photo dropped on the header becomes the cover; the lead with "Modifier la
+  description", which focuses the panel's field); "Réglages" (`aside`: site, then `VersionSettings`:
+  date, "Description Google", labels; the delete buttons). The preview page shows the same hero and
+  body in `DevicePreview`. `globals.css`: `.post-canvas` (a container), `.post-hero` (16:9, 4:5
+  under 34rem, darkened towards the bottom), `.device-frame[data-device="phone"]`, `.block-gutter`
+  (outside the phone at phone width), no outline on the focused text. Tests: `blog-blocks`,
+  `blog-post-meta`, `blog-blocks-ui` (menu, keys, handle), `blog-editor-ui` (hero, lead, panel,
+  switch), `blog-canvas-ui` (`PostHero`, `DevicePreview`); driven in Chromium against a local copy
+  of the table and a stand-in R2 (cover dropped on the header, blocks from the menu, ↑,
+  Alt+Shift+↓, drag, last block, phone width, save, reload, preview at both widths, 20 drags pressed
+  right after a click, no browser error).
 
 ## Module 2 — Flipbooks (done)
 
