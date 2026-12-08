@@ -1,5 +1,6 @@
 import { isBlogLocale, isBlogSite } from "@vipgroup/shared";
 import type { BlogLocale, BlogSite } from "@vipgroup/shared";
+import { readUploads, type BlogImage } from "./images";
 
 /** The author of every row the studio writes. */
 export const BLOG_AUTHOR = "VIP Group";
@@ -29,6 +30,11 @@ export interface BlogPostDraft {
    * sent. null removes it; left out, each version keeps its own.
    */
   coverImage?: string | null;
+  /**
+   * The images uploaded since the last save (studio addresses): those the post does not hold are
+   * noted for deletion (unused-images.ts).
+   */
+  uploads?: BlogImage[];
 }
 
 export type BlogField = "title" | "description" | "labels" | "date" | "content";
@@ -77,7 +83,8 @@ export function checkBlogDraft(
   const bad = { ok: false as const, errors: { form: "Article illisible : rechargez la page." } };
   if (typeof input !== "object" || input === null) return bad;
   const { groupId, site, versions, coverImage } = input as Record<string, unknown>;
-  if (!isBlogSite(site) || !Array.isArray(versions)) return bad;
+  const uploads = readUploads((input as Record<string, unknown>).uploads);
+  if (!isBlogSite(site) || !Array.isArray(versions) || !uploads) return bad;
   if (groupId !== undefined && !isString(groupId)) return bad;
   if (coverImage !== undefined && coverImage !== null && !isString(coverImage)) return bad;
   if (!versions.length) {
@@ -134,5 +141,6 @@ export function checkBlogDraft(
   if (Object.keys(errors).length) return { ok: false, errors: { versions: errors } };
   const draft: BlogPostDraft = { groupId: groupId as string | undefined, site, versions: clean };
   if (coverImage !== undefined) draft.coverImage = coverImage as string | null;
+  if (uploads.length) draft.uploads = uploads;
   return { ok: true, draft };
 }

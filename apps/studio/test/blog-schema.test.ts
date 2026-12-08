@@ -276,7 +276,7 @@ describe.skipIf(!url)("shared blog table (PostgreSQL)", () => {
       "SELECT published_at FROM blog_posts WHERE slug = 'before-b1'",
     );
 
-    expect(await migrateBlog(pool)).toEqual([2, 3]);
+    expect(await migrateBlog(pool)).toEqual([2, 3, 4]);
 
     const { rows } = await pool.query(
       `SELECT slug, published_at, created_at FROM blog_posts ORDER BY slug`,
@@ -293,6 +293,22 @@ describe.skipIf(!url)("shared blog table (PostgreSQL)", () => {
     await migrateBlog(pool);
     const { rows } = await pool.query("SELECT pending FROM blog_posts");
     expect(rows).toEqual([{ pending: null }]);
+    expect((await vipvisaSelect()).rows.map((r) => r.slug)).toEqual(["kept"]);
+  });
+
+  it("adds the table of unused photos, beside blog_posts (migration 4)", async () => {
+    await legacyTable();
+    await vipvisaInsert("kept");
+    await migrateBlog(pool);
+    const note = (site: string) =>
+      pool.query("INSERT INTO blog_unused_images (group_id, image_id, site) VALUES ($1, $2, $3)", [
+        "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a99",
+        "6f1c1a52-8f6e-4f0a-9a43-2f1d3c7f0a11",
+        site,
+      ]);
+    await note("vipvisa");
+    await expect(note("vipvisa")).rejects.toThrow(/duplicate key/);
+    await expect(note("ailleurs")).rejects.toThrow(/check constraint/);
     expect((await vipvisaSelect()).rows.map((r) => r.slug)).toEqual(["kept"]);
   });
 

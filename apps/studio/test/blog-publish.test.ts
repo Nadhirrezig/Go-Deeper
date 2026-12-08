@@ -14,6 +14,7 @@ import {
   type VersionRef,
 } from "../lib/blog/publish";
 import { migrateBlog } from "../lib/blog/schema";
+import { removeUnusedImages } from "../lib/blog/unused-images";
 
 /**
  * Publier / Dépublier / Annuler / Supprimer, on a real server when TEST_DATABASE_URL is set (see
@@ -362,6 +363,29 @@ describe.skipIf(!url)("publishing (PostgreSQL)", () => {
     expect(await getBlogPostGroup(pool, groupId)).toBeNull();
     expect(remove).toHaveBeenCalledWith("vipvisa", [IMG_B]);
     expect(await getBlogPostGroup(pool, other)).not.toBeNull();
+  });
+
+  it("keeps a photo's note when the bucket refuses it, and deletes it the next time", async () => {
+    const groupId = await post([fr({ content: "<p>Bonjour</p>" })]);
+    await pool.query(
+      "INSERT INTO blog_unused_images (group_id, image_id, site) VALUES ($1, $2, 'vipvisa')",
+      [groupId, IMG_B],
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = vi.fn<RemoveImages>(async () => {
+      throw new Error("R2 down");
+    });
+    expect(await removeUnusedImages(pool, groupId, failing)).toEqual([]);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+
+    const remove = removed();
+    expect(await removeUnusedImages(pool, groupId, remove)).toEqual([
+      { site: "vipvisa", id: IMG_B },
+    ]);
+    expect(remove).toHaveBeenCalledWith("vipvisa", [IMG_B]);
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM blog_unused_images");
+    expect(rows[0].n).toBe(0);
   });
 
   it("still deletes the post when the bucket refuses to delete an image", async () => {

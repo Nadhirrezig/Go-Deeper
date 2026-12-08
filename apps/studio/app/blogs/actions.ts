@@ -6,6 +6,8 @@ import { checkBlogDraft, type SaveBlogResult } from "../../lib/blog/draft";
 import { getBlogPostGroup, saveBlogPostDraft } from "../../lib/blog/editor";
 import { toEditorPost, type BlogEditorResult, type EditorPost } from "../../lib/blog/editor-view";
 import { removeBlogImages } from "../../lib/blog/image-upload";
+import { readUploads, type BlogImage } from "../../lib/blog/images";
+import { removeUnusedImages } from "../../lib/blog/unused-images";
 import {
   deleteBlogPost,
   deleteBlogVersion,
@@ -93,22 +95,31 @@ async function runBlogAction(
   }
 }
 
-/** The result of an operation on a post, with the post as it now is. */
+/**
+ * The result of a confirmed action on a post, with the post as it now is. Once it is done, the
+ * photos the post stopped using (and the editor's `uploads` it does not hold) leave their bucket:
+ * the editor reloads, its undo history goes (unused-images.ts).
+ */
 async function withPost(
   pool: Pool,
   groupId: string,
   result: BlogActionResult,
+  uploads: BlogImage[],
 ): Promise<BlogEditorResult> {
+  if (result.ok) await removeUnusedImages(pool, groupId, removeBlogImages, uploads);
   const post = await freshPost(pool, groupId);
   return result.ok ? { ok: true, post } : { ...result, post };
 }
 
-/** `{ groupId, version }` as sent by the editor, or null. */
-function readTarget(input: unknown): { groupId: string; ref: VersionRef } | null {
+/** `{ groupId, version, uploads }` as sent by the editor, or null. */
+function readTarget(
+  input: unknown,
+): { groupId: string; ref: VersionRef; uploads: BlogImage[] } | null {
   if (typeof input !== "object" || input === null) return null;
-  const { groupId, version } = input as Record<string, unknown>;
+  const { groupId, version, uploads } = input as Record<string, unknown>;
   const ref = readVersionRef(version);
-  return typeof groupId === "string" && ref ? { groupId, ref } : null;
+  const images = readUploads(uploads);
+  return typeof groupId === "string" && ref && images ? { groupId, ref, uploads: images } : null;
 }
 
 /**
@@ -118,9 +129,10 @@ function readTarget(input: unknown): { groupId: string; ref: VersionRef } | null
  */
 export async function publishBlogPostAction(input: unknown): Promise<BlogEditorResult> {
   if (typeof input !== "object" || input === null) return UNREADABLE;
-  const { draft, groupId, versions, locales } = input as Record<string, unknown>;
+  const { draft, groupId, versions, locales, uploads } = input as Record<string, unknown>;
   const chosen = readLocales(locales);
-  if (!chosen) return UNREADABLE;
+  const images = readUploads(uploads);
+  if (!chosen || !images) return UNREADABLE;
   return runBlogAction("Publication", async (pool) => {
     let id: string;
     let refs: VersionRef[];
@@ -141,7 +153,7 @@ export async function publishBlogPostAction(input: unknown): Promise<BlogEditorR
     }
     const targets = refs.filter((ref) => chosen.includes(ref.locale));
     if (targets.length !== chosen.length) return UNREADABLE;
-    return withPost(pool, id, await publishBlogVersions(pool, id, targets));
+    return withPost(pool, id, await publishBlogVersions(pool, id, targets), images);
   });
 }
 
@@ -150,7 +162,12 @@ export async function unpublishBlogVersionAction(input: unknown): Promise<BlogEd
   const target = readTarget(input);
   if (!target) return UNREADABLE;
   return runBlogAction("Dépublication", async (pool) =>
-    withPost(pool, target.groupId, await unpublishBlogVersion(pool, target.groupId, target.ref)),
+    withPost(
+      pool,
+      target.groupId,
+      await unpublishBlogVersion(pool, target.groupId, target.ref),
+      target.uploads,
+    ),
   );
 }
 
@@ -159,7 +176,12 @@ export async function discardBlogChangesAction(input: unknown): Promise<BlogEdit
   const target = readTarget(input);
   if (!target) return UNREADABLE;
   return runBlogAction("Annulation", async (pool) =>
-    withPost(pool, target.groupId, await discardBlogChanges(pool, target.groupId, target.ref)),
+    withPost(
+      pool,
+      target.groupId,
+      await discardBlogChanges(pool, target.groupId, target.ref),
+      target.uploads,
+    ),
   );
 }
 
@@ -172,16 +194,18 @@ export async function deleteBlogVersionAction(input: unknown): Promise<BlogEdito
       pool,
       target.groupId,
       await deleteBlogVersion(pool, target.groupId, target.ref, removeBlogImages),
+      target.uploads,
     ),
   );
 }
 
 /** "Supprimer l’article": refused while a version is online. */
 export async function deleteBlogPostAction(input: unknown): Promise<BlogEditorResult> {
-  const groupId =
-    typeof input === "object" && input !== null ? (input as Record<string, unknown>).groupId : null;
-  if (typeof groupId !== "string") return UNREADABLE;
+  const { groupId, uploads } =
+    typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+  const images = readUploads(uploads);
+  if (typeof groupId !== "string" || !images) return UNREADABLE;
   return runBlogAction("Suppression", async (pool) =>
-    withPost(pool, groupId, await deleteBlogPost(pool, groupId, removeBlogImages)),
+    withPost(pool, groupId, await deleteBlogPost(pool, groupId, removeBlogImages), images),
   );
 }

@@ -256,6 +256,14 @@ export function BlogEditor({
   /** Where the text's toolbar shows: the bar at the top. */
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const coverInput = useRef<HTMLInputElement>(null);
+  /**
+   * The images uploaded since the last save or confirmed action (studio addresses): sent with the
+   * next one, so the server deletes those the post does not keep (unused-images.ts).
+   */
+  const unreported = useRef<string[]>([]);
+  const reported = (sent: string[]) => {
+    unreported.current = unreported.current.filter((src) => !sent.includes(src));
+  };
   // The versions as last rendered: a translation that arrives later builds on them, so what was
   // typed meanwhile is kept.
   const latest = useRef(versions);
@@ -318,7 +326,10 @@ export function BlogEditor({
     setImageError(undefined);
     try {
       const result = await upload(site, file);
-      if (result.ok) return result.src;
+      if (result.ok) {
+        unreported.current.push(result.src);
+        return result.src;
+      }
       setImageError(result.error);
       return null;
     } finally {
@@ -367,6 +378,7 @@ export function BlogEditor({
         content: version.content,
       })),
       coverImage: cover,
+      uploads: [...unreported.current],
     };
   }
 
@@ -398,6 +410,7 @@ export function BlogEditor({
     startSaving(async () => {
       const result = await save(draft);
       if (!result.ok) return showErrors(result.errors);
+      reported(draft.uploads);
       setErrors({});
       setVersions((previous) => {
         const next = { ...previous };
@@ -444,14 +457,19 @@ export function BlogEditor({
     }
   }
 
-  /** Runs a server action; the editor then shows the post as it now is, and `done` or the errors. */
-  function act(label: string, run: () => Promise<BlogEditorResult>, done: string) {
+  /**
+   * Runs a server action, given the images uploaded since the last save; the editor then shows the
+   * post as it now is, and `done` or the errors.
+   */
+  function act(label: string, run: (uploads: string[]) => Promise<BlogEditorResult>, done: string) {
     setNotice(undefined);
     setErrors({});
     setWorking(label);
+    const uploads = [...unreported.current];
     startActing(async () => {
       try {
-        const result = await run();
+        const result = await run(uploads);
+        if (result.ok) reported(uploads);
         if (result.ok && result.post === null) return leave("/blogs");
         if (result.post) reset(result.post);
         if (!result.ok) return showErrors(result.errors);
@@ -488,9 +506,11 @@ export function BlogEditor({
     }
     act(
       "Publication…",
-      () =>
+      (uploads) =>
         actions!.publish(
-          saveFirst ? { draft, locales } : { groupId, versions: offered.map(ref), locales },
+          saveFirst
+            ? { draft, locales }
+            : { groupId, versions: offered.map(ref), locales, uploads },
         ),
       `Publié sur ${BLOG_SITE_NAMES[site]} : ${versionNames(locales)}.`,
     );
@@ -507,7 +527,7 @@ export function BlogEditor({
       run: () =>
         act(
           "Dépublication…",
-          () => actions!.unpublish({ groupId, version: ref(version) }),
+          (uploads) => actions!.unpublish({ groupId, version: ref(version), uploads }),
           `${capitalize(versionName(version.locale))} n’est plus en ligne : c’est de nouveau un brouillon.`,
         ),
     });
@@ -524,7 +544,7 @@ export function BlogEditor({
       run: () =>
         act(
           "Annulation…",
-          () => actions!.discard({ groupId, version: ref(version) }),
+          (uploads) => actions!.discard({ groupId, version: ref(version), uploads }),
           "Modifications annulées : voici la version en ligne.",
         ),
     });
@@ -551,7 +571,7 @@ export function BlogEditor({
         }
         act(
           "Suppression…",
-          () => actions!.deleteVersion({ groupId, version: ref(version) }),
+          (uploads) => actions!.deleteVersion({ groupId, version: ref(version), uploads }),
           `${capitalize(name)} est supprimée.`,
         );
       },
@@ -565,7 +585,7 @@ export function BlogEditor({
         "L’article, toutes ses versions et ses images sont supprimés définitivement." +
         lossWarning(),
       action: "Supprimer l’article",
-      run: () => act("Suppression…", () => actions!.deletePost({ groupId }), ""),
+      run: () => act("Suppression…", (uploads) => actions!.deletePost({ groupId, uploads }), ""),
     });
   }
 

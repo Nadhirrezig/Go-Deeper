@@ -115,6 +115,24 @@ export const BLOG_MIGRATIONS: readonly { version: number; description: string; s
       ALTER TABLE blog_posts ADD COLUMN pending jsonb;
     `,
   },
+  {
+    version: 4,
+    description:
+      "blog_unused_images: photos a post stopped using, deleted from R2 at its next confirmed action (the sites never read it)",
+    sql: `
+      -- A new table: blog_posts is not touched.
+      CREATE TABLE blog_unused_images (
+        group_id uuid NOT NULL,
+        image_id uuid NOT NULL,
+        site text NOT NULL
+          CONSTRAINT blog_unused_images_site_check
+          CHECK (site IN ('vipvisa', 'vipdestinations', 'goexperience')),
+        noted_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (group_id, image_id)
+      );
+      CREATE INDEX blog_unused_images_image_id ON blog_unused_images (image_id);
+    `,
+  },
 ];
 
 /** Advisory lock key: two `blog:migrate` runs never overlap. */

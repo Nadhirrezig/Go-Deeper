@@ -6,6 +6,7 @@ import { BLOG_AUTHOR, versionName } from "./draft";
 import type { BlogDraftErrors, BlogPostDraft, SaveBlogResult, SavedBlogVersion } from "./draft";
 import { cleanBlogHtml, onlineHtml, readTime, textToHtml } from "./html";
 import { coverToSite, toSiteImages } from "./images";
+import { noteUnusedImages, rowImages } from "./unused-images";
 
 /** A post and all its versions (French first), as the editor opens it. */
 export interface BlogPostGroup {
@@ -123,8 +124,9 @@ const isUniqueViolation = (error: unknown) =>
  * made from its title (freeSlug) until the version is first published; then it never changes. An
  * online version is not touched: its changes go to `pending`, shown on the site only once
  * published (none when they equal what is online). Content is cleaned and stored as HTML; the
- * author is BLOG_AUTHOR. A save that raced another one is tried again (twice at most), so a slug
- * taken meanwhile simply gets the next number.
+ * author is BLOG_AUTHOR. The images the post stops using (and the editor's uploads it does not
+ * hold) are noted, deleted at its next confirmed action (unused-images.ts). A save that raced
+ * another one is tried again (twice at most), so a slug taken meanwhile simply gets the next number.
  */
 export async function saveBlogPostDraft(
   pool: Pool,
@@ -164,6 +166,8 @@ async function saveOnce(
       for (const row of rows) existing.set(row.locale, row);
     }
 
+    // What the post shows now: the images it stops using are noted at the end (unused-images.ts).
+    const before = rowImages(existing.values());
     for (const version of draft.versions) {
       const row = existing.get(version.locale);
       if (!row) continue;
@@ -250,6 +254,7 @@ async function saveOnce(
         pending: false,
       });
     }
+    await noteUnusedImages(client, groupId, before, draft.uploads);
     await client.query("COMMIT");
     return { ok: true, groupId, versions: saved };
   } catch (error) {

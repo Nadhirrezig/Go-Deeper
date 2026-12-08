@@ -26,6 +26,15 @@ const SITE_SRC_IN_HTML = new RegExp(`/api/r2/blog/(${UUID})\\.webp`, "g");
 const SITES = "vipvisa|vipdestinations|goexperience";
 const STUDIO_SRC = new RegExp(`^/blog-media/(${SITES})/(${UUID})\\.webp$`);
 
+/** A stored image: its site (bucket) and its id (`blog/<id>.webp`). */
+export interface BlogImage {
+  site: BlogSite;
+  id: string;
+}
+
+/** Most uploads the editor reports at once (it reports them at every save). */
+const MAX_UPLOADS = 500;
+
 export const isUuid = (value: string) => new RegExp(`^${UUID}$`).test(value);
 export const blogImageKey = (id: string) => `blog/${id}.webp`;
 export const siteImageSrc = (id: string) => `/api/r2/blog/${id}.webp`;
@@ -64,6 +73,28 @@ export function coverToSite(src: string | null | undefined, site: BlogSite): str
 export function keepPastedImages(html: string, site: BlogSite | undefined): string {
   const own = site ? new RegExp(`\\ssrc="/blog-media/${site}/${UUID}\\.webp"`) : null;
   return html.replace(/<img\b[^>]*>/gi, (tag) => (own?.test(tag) ? tag : ""));
+}
+
+/** The image a studio address names, or null. */
+export function studioImageOf(src: string): BlogImage | null {
+  const match = STUDIO_SRC.exec(src);
+  return match ? { site: match[1] as BlogSite, id: match[2]! } : null;
+}
+
+/**
+ * The images the editor uploaded and has not reported yet (their studio addresses), as sent by the
+ * browser: the valid ones, once each; null when it is not a list of addresses.
+ */
+export function readUploads(value: unknown): BlogImage[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_UPLOADS) return null;
+  if (!value.every((src) => typeof src === "string")) return null;
+  const images = new Map<string, BlogImage>();
+  for (const src of value as string[]) {
+    const image = studioImageOf(src);
+    if (image) images.set(image.id, image);
+  }
+  return [...images.values()];
 }
 
 /** True when the editor's HTML or cover holds an image uploaded for a site. */

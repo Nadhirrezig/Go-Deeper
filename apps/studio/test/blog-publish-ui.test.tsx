@@ -101,6 +101,7 @@ describe("BlogEditor: Publier", () => {
       groupId: "g-1",
       versions: [{ locale: "fr", id: "row-fr", updatedAt: "2026-12-03T09:00:00.000Z" }],
       locales: ["fr"],
+      uploads: [],
     });
     expect(screen.getByRole("tab", { name: "Français · En ligne" })).toBeTruthy();
     expect(screen.getByText("En ligne sur VIP Visa.")).toBeTruthy();
@@ -196,6 +197,7 @@ describe("BlogEditor: an online version", () => {
     expect(actions.discard).toHaveBeenCalledWith({
       groupId: "g-1",
       version: { locale: "fr", id: "row-fr", updatedAt: "2026-12-03T09:00:00.000Z" },
+      uploads: [],
     });
     expect(screen.getByRole("tab", { name: "Français · En ligne" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Annuler les modifications" })).toBeNull();
@@ -249,7 +251,7 @@ describe("BlogEditor: deleting", () => {
     await user.click(within(dialog()).getByRole("button", { name: "Supprimer l’article" }));
 
     await waitFor(() => expect(leave).toHaveBeenCalledWith("/blogs"));
-    expect(actions.deletePost).toHaveBeenCalledWith({ groupId: "g-1" });
+    expect(actions.deletePost).toHaveBeenCalledWith({ groupId: "g-1", uploads: [] });
   });
 
   it("deletes one draft version and keeps the other", async () => {
@@ -273,6 +275,7 @@ describe("BlogEditor: deleting", () => {
     expect(actions.deleteVersion).toHaveBeenCalledWith({
       groupId: "g-1",
       version: { locale: "en", id: "row-en", updatedAt: "2026-12-03T09:00:00.000Z" },
+      uploads: [],
     });
     expect(
       screen.getByRole("tab", { name: "Français · Brouillon" }).getAttribute("aria-selected"),

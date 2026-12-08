@@ -89,6 +89,7 @@ describe("BlogEditor: a new post", () => {
     expect(save).toHaveBeenCalledWith({
       groupId: undefined,
       coverImage: null,
+      uploads: [],
       site: "goexperience",
       versions: [
         expect.objectContaining({
@@ -251,13 +252,77 @@ describe("BlogEditor: images", () => {
     await user.type(screen.getByLabelText("Titre"), "Avec couverture");
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save.mock.calls[0]![0]).toMatchObject({ coverImage: `/blog-media/vipvisa/${ID}.webp` });
+    // The upload is reported once, so the server can drop it should the post not keep it.
+    expect(save.mock.calls[0]![0]).toMatchObject({
+      coverImage: `/blog-media/vipvisa/${ID}.webp`,
+      uploads: [`/blog-media/vipvisa/${ID}.webp`],
+    });
 
     await user.click(screen.getByRole("button", { name: "Retirer la couverture" }));
     expect(screen.queryByAltText("Couverture actuelle")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    expect(save.mock.calls[1]![0]).toMatchObject({ coverImage: null });
+    expect(save.mock.calls[1]![0]).toMatchObject({ coverImage: null, uploads: [] });
+  });
+
+  it("reports the images uploaded since the last save with a confirmed action", async () => {
+    const user = userEvent.setup();
+    const upload = vi.fn(async () => ({
+      ok: true as const,
+      src: `/blog-media/vipvisa/${ID}.webp`,
+    }));
+    const deletePost = vi.fn<(input: unknown) => Promise<BlogEditorResult>>(async () => ({
+      ok: true,
+      post: null,
+    }));
+    const noop = vi.fn<(input: unknown) => Promise<BlogEditorResult>>();
+    const post: EditorPost = {
+      groupId: "g-1",
+      site: "vipvisa",
+      source: "studio",
+      coverImage: null,
+      versions: {
+        fr: {
+          id: "row-fr",
+          updatedAt: "2026-12-03T09:00:00.000Z",
+          locale: "fr",
+          published: false,
+          hasPending: false,
+          title: "Guide",
+          description: "",
+          labels: [],
+          date: "2026-12-03",
+          content: "<p>Bonjour</p>",
+        },
+      },
+    };
+    render(
+      <BlogEditor
+        post={post}
+        save={okSave("g-1")}
+        upload={upload}
+        leave={vi.fn()}
+        actions={{
+          publish: noop,
+          unpublish: noop,
+          discard: noop,
+          deleteVersion: noop,
+          deletePost,
+        }}
+      />,
+    );
+    await user.upload(coverInput(), photo());
+    await screen.findByAltText("Couverture actuelle");
+    await user.click(screen.getByRole("button", { name: "Supprimer l’article" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Supprimer l’article" }),
+    );
+    await waitFor(() =>
+      expect(deletePost).toHaveBeenCalledWith({
+        groupId: "g-1",
+        uploads: [`/blog-media/vipvisa/${ID}.webp`],
+      }),
+    );
   });
 
   it("shows why an image was refused, and keeps the site free", async () => {

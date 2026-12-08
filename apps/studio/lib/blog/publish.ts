@@ -6,6 +6,15 @@ import { BLOG_AUTHOR, versionName } from "./draft";
 import type { BlogDraftErrors, BlogField, BlogPostDraft } from "./draft";
 import { capitalize, liveHtml, POST_COLUMNS, type PostRow } from "./editor";
 import { onlineHtml, plainText } from "./html";
+import {
+  noteUnusedImages,
+  rowImageIds,
+  rowImages,
+  unusedImages,
+  type RemoveImages,
+} from "./unused-images";
+
+export { rowImageIds, type RemoveImages };
 
 /**
  * Publier / Dépublier / Annuler les modifications / Supprimer (B7). Each runs in one transaction on
@@ -20,9 +29,6 @@ export interface VersionRef {
 }
 
 export type BlogActionResult = { ok: true } | { ok: false; errors: BlogDraftErrors };
-
-/** Deletes images (blog/<uuid>.webp) from a site's bucket; the actions pass R2's. */
-export type RemoveImages = (site: BlogSite, ids: string[]) => Promise<void>;
 
 const fail = (errors: BlogDraftErrors): BlogActionResult => ({ ok: false, errors });
 const Name = (locale: BlogLocale) => capitalize(versionName(locale));
@@ -153,6 +159,7 @@ export async function publishBlogVersions(
     }
     if (Object.keys(versions).length) return fail({ versions });
 
+    const before = rowImages(rows.values());
     for (const row of targets) {
       if (row.status === "draft") {
         // A template's hints stay with the draft: the site gets its content without them.
@@ -167,6 +174,8 @@ export async function publishBlogVersions(
         await applyPending(client, row.id, row.pending!, "published");
       }
     }
+    // The photos the online version showed and its changes replaced or removed.
+    await noteUnusedImages(client, groupId, before);
     return { ok: true };
   });
 }
@@ -217,8 +226,10 @@ export async function unpublishBlogVersion(
     const { row } = found;
     if (row.status !== "published")
       return fail({ form: `${Name(ref.locale)} n’est pas en ligne.` });
-    if (row.pending) await applyPending(client, row.id, row.pending, "draft");
-    else {
+    if (row.pending) {
+      await applyPending(client, row.id, row.pending, "draft");
+      await noteUnusedImages(client, groupId, rowImages([row]));
+    } else {
       await client.query(
         "UPDATE blog_posts SET status = 'draft', updated_at = now() WHERE id = $1",
         [row.id],
@@ -240,39 +251,10 @@ export async function discardBlogChanges(
     await client.query("UPDATE blog_posts SET pending = NULL, updated_at = now() WHERE id = $1", [
       found.row.id,
     ]);
+    // The photos only its changes held.
+    await noteUnusedImages(client, groupId, rowImages([found.row]));
     return { ok: true };
   });
-}
-
-const IMAGE_SRC =
-  /\/api\/r2\/blog\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.webp/g;
-
-/** The images a row shows or will show: in its content, its cover and its pending changes. */
-export function rowImageIds(row: Pick<PostRow, "content" | "cover_image" | "pending">): string[] {
-  const text = [row.content, row.cover_image, row.pending?.content, row.pending?.coverImage].join(
-    " ",
-  );
-  return [...new Set([...text.matchAll(IMAGE_SRC)].map((match) => match[1]!))];
-}
-
-/** Of `ids`, those no other row of the table refers to (safe to delete from the bucket). */
-async function unusedImages(
-  client: PoolClient,
-  ids: string[],
-  except: string[],
-): Promise<string[]> {
-  const unused: string[] = [];
-  for (const id of ids) {
-    const { rows } = await client.query(
-      `SELECT 1 FROM blog_posts
-        WHERE NOT (id = ANY($2::uuid[]))
-          AND (content LIKE $1 OR cover_image LIKE $1 OR pending::text LIKE $1)
-        LIMIT 1`,
-      [`%/api/r2/blog/${id}.webp%`, except],
-    );
-    if (!rows.length) unused.push(id);
-  }
-  return unused;
 }
 
 /**

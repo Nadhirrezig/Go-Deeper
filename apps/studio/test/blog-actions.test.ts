@@ -153,11 +153,148 @@ describe.skipIf(!url)("blog actions (PostgreSQL)", () => {
     expect(removed).toEqual([[IMG]]);
   });
 
+  describe("photos the post stopped using", () => {
+    const A = "00000000-0000-4000-8000-00000000000a";
+    const B = "00000000-0000-4000-8000-00000000000b";
+    const studio = (id: string) => `/blog-media/vipvisa/${id}.webp`;
+    const text = { content: "<p>Bonjour</p>" };
+    const notes = async () =>
+      (
+        await pool.current!.query<{ image_id: string }>(
+          "SELECT image_id::text FROM blog_unused_images ORDER BY image_id",
+        )
+      ).rows.map((row) => row.image_id);
+    /** The version as the editor knows it now. */
+    const loaded = async (groupId: string) => {
+      const { rows } = await pool.current!.query(
+        "SELECT id, updated_at FROM blog_posts WHERE group_id = $1 AND locale = 'fr'",
+        [groupId],
+      );
+      return { id: rows[0].id, updatedAt: rows[0].updated_at.toISOString() };
+    };
+
+    it("deletes an online cover once its replacement is published, not at the save", async () => {
+      const first = await publishBlogPostAction({
+        draft: draft(text, { coverImage: studio(A), uploads: [studio(A)] }),
+        locales: ["fr"],
+      });
+      const groupId = first.post!.groupId!;
+      expect(removed).toEqual([]);
+
+      // The new cover is saved: the online one is still on the site.
+      const saved = await saveBlogDraftAction(
+        draft(
+          { ...(await loaded(groupId)), ...text, title: "Guide 2027" },
+          { groupId, coverImage: studio(B), uploads: [studio(B)] },
+        ),
+      );
+      expect(saved.ok).toBe(true);
+      expect(removed).toEqual([]);
+      expect(await notes()).toEqual([]);
+
+      const published = await publishBlogPostAction({
+        groupId,
+        versions: [{ locale: "fr", ...(await loaded(groupId)) }],
+        locales: ["fr"],
+        uploads: [],
+      });
+      expect(published.ok).toBe(true);
+      expect(removed).toEqual([[A]]);
+      expect(await notes()).toEqual([]);
+    });
+
+    it("deletes a photo replaced before the first save, and one dropped from a draft, at Publier", async () => {
+      // A cover uploaded, then replaced before saving.
+      const saved = await saveBlogDraftAction(
+        draft(
+          { content: `<p>Bonjour</p><img src="${studio(A)}" alt="">` },
+          { coverImage: studio(B), uploads: [studio(A), studio(B), studio(IMG)] },
+        ),
+      );
+      if (!saved.ok) throw new Error("not saved");
+      expect(await notes()).toEqual([IMG]);
+      // The photo in the text is removed, saved again: noted, still in the bucket.
+      await saveBlogDraftAction(
+        draft(
+          { ...(await loaded(saved.groupId)), ...text },
+          { groupId: saved.groupId, coverImage: studio(B) },
+        ),
+      );
+      expect(await notes()).toEqual([A, IMG]);
+      expect(removed).toEqual([]);
+
+      await publishBlogPostAction({
+        groupId: saved.groupId,
+        versions: [{ locale: "fr", ...(await loaded(saved.groupId)) }],
+        locales: ["fr"],
+      });
+      expect(removed.flat().sort()).toEqual([A, IMG]);
+      expect(await notes()).toEqual([]);
+    });
+
+    it("Annuler les modifications deletes the photos only the changes held", async () => {
+      const first = await publishBlogPostAction({
+        draft: draft(text, { coverImage: studio(A) }),
+        locales: ["fr"],
+      });
+      const groupId = first.post!.groupId!;
+      await saveBlogDraftAction(
+        draft(
+          { ...(await loaded(groupId)), ...text, title: "Autre" },
+          { groupId, coverImage: studio(B) },
+        ),
+      );
+      const dropped = await discardBlogChangesAction({
+        groupId,
+        version: { locale: "fr", ...(await loaded(groupId)) },
+      });
+      expect(dropped.ok).toBe(true);
+      expect(removed).toEqual([[B]]);
+    });
+
+    it("keeps a photo another post uses, and forgets its note", async () => {
+      const other = await saveBlogDraftAction(
+        draft({ content: `<p>x</p><img src="${studio(A)}">` }),
+      );
+      expect(other.ok).toBe(true);
+      const first = await publishBlogPostAction({
+        draft: draft({ title: "Deux", content: `<p>y</p><img src="${studio(A)}">` }),
+        locales: ["fr"],
+      });
+      const groupId = first.post!.groupId!;
+      await saveBlogDraftAction(
+        draft({ ...(await loaded(groupId)), title: "Deux", ...text }, { groupId }),
+      );
+      await publishBlogPostAction({
+        groupId,
+        versions: [{ locale: "fr", ...(await loaded(groupId)) }],
+        locales: ["fr"],
+      });
+      expect(removed).toEqual([]);
+      expect(await notes()).toEqual([]);
+    });
+
+    it("deletes the uploads a confirmed action reports and the post does not keep", async () => {
+      const first = await publishBlogPostAction({ draft: draft(text), locales: ["fr"] });
+      const groupId = first.post!.groupId!;
+      const off = await unpublishBlogVersionAction({
+        groupId,
+        version: { locale: "fr", ...(await loaded(groupId)) },
+        uploads: [studio(A)],
+      });
+      expect(off.ok).toBe(true);
+      expect(removed).toEqual([[A]]);
+    });
+  });
+
   it("refuses what it cannot read", async () => {
     const unreadable = { ok: false, errors: { form: "Demande illisible : rechargez la page." } };
     expect(await publishBlogPostAction({ draft: draft(), locales: [] })).toEqual(unreadable);
     expect(await publishBlogPostAction({ groupId: "g", locales: ["fr"] })).toEqual(unreadable);
     expect(await unpublishBlogVersionAction({ groupId: "g", version: { locale: "de" } })).toEqual(
+      unreadable,
+    );
+    expect(await deleteBlogPostAction({ groupId: "g", uploads: "/blog-media/x" })).toEqual(
       unreadable,
     );
   });
