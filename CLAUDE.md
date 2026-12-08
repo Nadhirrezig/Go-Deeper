@@ -383,8 +383,8 @@ Decisions:
   `blog-editor-ui`, `blog-translate`, `blog-editor-db`; driven in Chromium against a local copy of
   the table, a stand-in R2 and a stand-in workflow (gallery, each template and site, caret,
   typing, save FR only, reload, translate, « Publier… », site locked after a photo, « Page
-  blanche »; no hint reached the workflow). Known: a section title stays when its section is left
-  empty.
+  blanche »; no hint reached the workflow). Fixed later: a section left empty no longer keeps its
+  title online (see "Photos on the studio's disk").
 - Fixed after D4 (decisions: hints kept until Publier; the template in the post's address; photos
   deleted at confirmed actions). **Hints:** `cleanBlogHtml` keeps `data-hint` on p / h2 / h3, so a
   draft (and `pending`) is saved with its hints and empty parts, and they come back on reload;
@@ -413,10 +413,39 @@ Decisions:
   a local copy of the table and a stand-in R2 (hints after save and reload, clean preview, a save
   deleting nothing, a replaced cover deleted at Publier, a pending cover at « Annuler les
   modifications », a cover replaced before the first save deleted at Publier, the English template
-  kept after Publier). Known: a new post left before its first save keeps its uploads in R2; a
-  photo cut from one post and pasted into another is deleted at the first post's next confirmed
-  action unless the second was saved first; photos orphaned before migration 4 stay in the
-  buckets.
+  kept after Publier). Known: a photo cut from one post and pasted into another is deleted at the
+  first post's next confirmed action unless the second was saved first; photos orphaned before
+  migration 4 stay in the buckets.
+- Photos on the studio's disk, empty sections (decisions, after D4: photos stay on the studio
+  until « Publier », then move to R2, the studio's copy deleted; unused ones older than 7 days
+  swept; a template section nobody wrote in goes online without its title). `lib/blog/image-store.ts`
+  (`LocalImageStore`, `localImageStore(dir)`: `<STORAGE_DIR>/blog-images/<site>/<uuid>.webp`,
+  written aside then renamed; save / read / remove / list with the time saved; ids checked).
+  `image-upload.ts`: `uploadBlogImage` keeps the WebP on the disk (no R2 keys needed);
+  `readBlogImage` (the preview route): the disk's copy, else the bucket's (null without R2 keys);
+  `removeBlogImages`: the disk's copy, then the bucket's; `onlineImages()` → `OnlineImages`
+  (publish.ts): `send(site, ids)` PUTs the disk's copies, checks the others are in the bucket
+  (LIST on the key), a French message when one cannot go (no keys, R2 error, found nowhere);
+  `sent(site, ids)` deletes the disk's copies. `publishBlogVersions(pool, groupId, refs, images)`:
+  after the checks, inside the transaction, sends the photos of what goes online (a draft's
+  content and cover, or an online version's pending ones), refuses on a message (rolled back),
+  and calls `sent` after the commit. `unused-images.ts`: `sweepLocalImages(pool, store, now)`
+  deletes disk photos older than `LOCAL_IMAGE_MAX_AGE_MS` (7 days) that no row uses; run after
+  « Publier » (actions) and at start-up (`instrumentation.ts`, in the background, when
+  `BLOG_DATABASE_URL` is set). `hints.ts`: `withoutEmptySections` (top-level elements; from the
+  end, a written h2 / h3 followed, up to the next title of its level or above, only by hints left
+  empty, empty lines or dropped subsections goes with them; a hinted title written in, a photo
+  block or any text keeps the section; a title with no hint after it stays); `onlineHtml` runs it
+  first; `publishProblems` checks the text of `onlineHtml(content)`, so a template's titles alone
+  are no text. Tests: `blog-images` (disk store, upload without R2 keys, preview order,
+  `onlineImages`, removal), `blog-publish` (photos sent before the commit, refusal publishes
+  nothing, only what goes online, sweep on a real folder, empty sections, titles alone),
+  `blog-actions` (photos sent and settled, refusal keeps the draft, sweep after Publier),
+  `blog-templates` (`withoutEmptySections`, each template online); driven in Chromium against a
+  local copy of the table and a stand-in R2 with LIST (cover on the disk only until Publier, shown
+  after save and reload, moved to R2 at Publier and shown from there, a pending cover moved and the
+  old one deleted, an 8-day-old unused photo swept, "Guide visa" half written: preview and online
+  keep only the written section and the photo block's section).
 
 ## Module 2 — Flipbooks (done)
 

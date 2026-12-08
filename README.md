@@ -107,7 +107,8 @@ docker compose up -d --build
   `FLIPBOOKS_DIR` and `PG*` from `.env` are ignored in Docker.
 - The library (folders, books, publication state) is in PostgreSQL, volume
   `vipgroup_postgres-data`; the database is not reachable from the network, only by the studio.
-  The converted books and uploads are in the volume `vipgroup_studio-data`, mounted at `/data`.
+  The converted books, uploads and the blog photos not online yet (`blog-images/`) are in the
+  volume `vipgroup_studio-data`, mounted at `/data`.
   Both survive restarts, rebuilds and `docker compose down`; `docker compose down -v` **deletes
   them**.
 - The first start with PostgreSQL moves an existing `library.json` (from the studio's earlier
@@ -281,9 +282,10 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   laid out: section titles, lists and photo blocks in place, and a grey hint in each part to
   write, and in the empty title, description and labels. A hint disappears as soon as you type in
   its part. A draft is saved with its hints and the parts still empty, so they are there again
-  when it is reopened; they never go online: **Publier…** removes them and the parts left empty (a
-  section title stays until you delete it), and **Aperçu** shows the post without them. They are
-  never sent for translation. A version nobody wrote in (or translated into) is not saved, nor
+  when it is reopened; they never go online: **Publier…** removes them, the parts left empty and
+  the sections nobody wrote in (title included; a section holding a photo block, or a question
+  that was written, stays), and **Aperçu** shows the post as it will be. A version whose only
+  text is the template's titles cannot be published. Hints are never sent for translation. A version nobody wrote in (or translated into) is not saved, nor
   offered in **Publier…**; once the post is saved, its address keeps the template
   (`/blogs/<id>?modele=guide-visa`), so reloading the page or publishing brings that version back
   as it was (opened from the list, the post shows the missing language as "à créer").
@@ -329,16 +331,22 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   header; **Changer la photo** / **Retirer la couverture** on it), shown at the top of the post, on
   its card and in shared links, and **Image** in **+ Ajouter**, which also asks for a one-line
   description; an image file can also be dropped or pasted into the text. JPG, PNG, WebP, GIF or AVIF, 10 MB at
-  most; the studio stores it as WebP, at most 1600 px wide, upright, without its metadata, in the
-  post's site bucket (`blog/<id>.webp` in `vipvisa`, `goexperience` or `vipdestinations`), with the
-  same R2 token as the flipbooks. Each site shows it at `/api/r2/blog/<id>.webp`; the studio
-  shows it at `/blog-media/<site>/<id>.webp`. Once an image is sent for a new post, its site is
-  fixed. Images copied from other websites are not kept; an image or a block cut and pasted within
+  most; the studio converts it to WebP, at most 1600 px wide, upright, without its metadata, and
+  keeps it on its own disk (`<STORAGE_DIR>/blog-images/<site>/<id>.webp`): nothing reaches R2
+  while the post is a draft. **Publier** first copies the photos of the versions going online to
+  the post's site bucket (`blog/<id>.webp` in `vipvisa`, `goexperience` or `vipdestinations`, with
+  the same R2 token as the flipbooks), then deletes the studio's copies: a photo is on the studio
+  until it is online, in R2 after. If a photo cannot be copied (no R2 keys, R2 refusing), nothing
+  is published and the reason is shown. Each site shows a photo at `/api/r2/blog/<id>.webp`; the
+  studio shows it at `/blog-media/<site>/<id>.webp` (its own copy, else the bucket's). Once an
+  image is sent for a new post, its site is fixed. Images copied from other websites are not kept; an image or a block cut and pasted within
   the post keeps its photos. A photo the post stops using (a cover changed or removed, a photo
   deleted from the text or a block, a photo sent and then replaced before the first save) is not
-  deleted at **Enregistrer** (Ctrl+Z can still bring it back): it leaves its site's bucket at the
-  post's next **Publier**, **Dépublier**, **Annuler les modifications** or **Supprimer**, unless
-  another post uses it. A deletion R2 refuses is tried again at the next of these actions.
+  deleted at **Enregistrer** (Ctrl+Z can still bring it back): it is deleted (from the studio and
+  from its site's bucket) at the post's next **Publier**, **Dépublier**, **Annuler les
+  modifications** or **Supprimer**, unless another post uses it. A deletion R2 refuses is tried
+  again at the next of these actions. Photos sent to a post that was never saved, and that no post
+  uses after 7 days, are deleted from the studio when it starts and after each **Publier**.
 - **Translation** (post page, needs `BLOG_TRANSLATE_URL` and `BLOG_TRANSLATE_KEY`): one
   **Traduire** button, beside the language tabs, translates the open version into the other
   language and shows which way ("FR → EN"); on the tab of a missing language, it translates the
@@ -362,7 +370,7 @@ finish).
 
 | Variable                                                         | Default                          | Meaning                                                   |
 | ---------------------------------------------------------------- | -------------------------------- | --------------------------------------------------------- |
-| `STORAGE_DIR`                                                    | `<repo>/storage`                 | Folder for library.json, books and uploads                |
+| `STORAGE_DIR`                                                    | `<repo>/storage`                 | Folder for library.json, books, uploads and blog photos   |
 | `FLIPBOOKS_DIR`                                                  | `<storage>/flipbooks`            | Only the converted books, elsewhere                       |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`      | none                             | Cloudflare R2 token the studio publishes with (see below) |
 | `R2_BUCKET`                                                      | `goexperience`                   | R2 bucket goexperience.travel reads                       |
