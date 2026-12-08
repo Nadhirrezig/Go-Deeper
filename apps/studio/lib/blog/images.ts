@@ -57,6 +57,15 @@ export function coverToSite(src: string | null | undefined, site: BlogSite): str
   return match && match[1] === site ? siteImageSrc(match[2]!) : null;
 }
 
+/**
+ * Pasted HTML with only the images of this site already in the studio (a block or an image cut and
+ * pasted elsewhere in the post); images copied from websites or other sites are removed.
+ */
+export function keepPastedImages(html: string, site: BlogSite | undefined): string {
+  const own = site ? new RegExp(`\\ssrc="/blog-media/${site}/${UUID}\\.webp"`) : null;
+  return html.replace(/<img\b[^>]*>/gi, (tag) => (own?.test(tag) ? tag : ""));
+}
+
 /** True when the editor's HTML or cover holds an image uploaded for a site. */
 export const hasStudioImage = (text: string) => text.includes("/blog-media/");
 

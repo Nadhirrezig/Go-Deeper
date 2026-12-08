@@ -83,7 +83,7 @@ export default async function BlogPreviewPage(props: {
             </p>
             {shown.description && <p className="text-lg">{shown.description}</p>}
             <div
-              className="blog-editor-content"
+              className="blog-editor-content blog-content-preview"
               // Cleaned again here: only the editor's tags and the site's own images.
               dangerouslySetInnerHTML={{
                 __html: toStudioImages(cleanBlogHtml(shown.content), site),

@@ -1,29 +1,37 @@
 "use client";
 
-import Image from "@tiptap/extension-image";
+import type { BlogSite } from "@vipgroup/shared";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useRef } from "react";
-import { BLOG_IMAGE_TYPES } from "../../lib/blog/images";
+import {
+  blogContentExtensions,
+  imagePosition,
+  insertLayoutBlock,
+  newLayoutBlock,
+  type LayoutKind,
+} from "../../lib/blog/blocks";
+import { BLOG_IMAGE_TYPES, keepPastedImages } from "../../lib/blog/images";
+import { ALT_QUESTION, BlockUploadContext, ImageTextBlock, PhotosBlock } from "./block-views";
 
 /**
- * The editor's content: headings start at h2 (the page's h1 is the title); links stay editable;
- * images are blocks between paragraphs, only ever uploaded ones (never pasted data).
+ * The editor's content: titles from h2 (the page's h1 is the post's title), editable links,
+ * uploaded images between paragraphs, and the layout blocks with their views.
  */
-const extensions = [
-  StarterKit.configure({
-    heading: { levels: [2, 3] },
-    link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
-  }),
-  Image.configure({ inline: false, allowBase64: false }),
-];
+const extensions = blogContentExtensions({ imageText: ImageTextBlock, photos: PhotosBlock });
 
 const imageFiles = (files: FileList | null | undefined): File[] =>
   [...(files ?? [])].filter((file) => file.type.startsWith("image/"));
 
-const ALT_QUESTION =
-  "Décrivez l’image en une phrase (lue par Google et par les personnes malvoyantes). " +
-  "Laissez vide si elle est seulement décorative.";
+/** The layout blocks the toolbar adds (D2). */
+const BLOCKS: { kind: LayoutKind; text: string }[] = [
+  { kind: "imageText", text: "Image + texte" },
+  { kind: "photos", text: "Deux photos" },
+];
+
+function addBlock(editor: Editor, kind: LayoutKind) {
+  editor.view.dispatch(insertLayoutBlock(editor.state, newLayoutBlock(editor.schema, kind)));
+  editor.view.focus();
+}
 
 interface Tool {
   label: string;
@@ -101,7 +109,8 @@ const TOOLS: Tool[] = [
 /**
  * Word-like editor for a post's content (Tiptap). `value` is read once; changes go to onChange.
  * With `onImage` (uploads a file, gives its address or null), images can be inserted from the
- * toolbar, dropped or pasted as files.
+ * toolbar, dropped or pasted as files, and the layout blocks added ("Image + texte", "Deux
+ * photos"). `site` is the post's site: its images survive a cut and paste.
  */
 export function RichTextEditor({
   value,
@@ -109,22 +118,29 @@ export function RichTextEditor({
   label,
   readOnly = false,
   onImage,
+  site,
 }: {
   value: string;
   onChange: (html: string) => void;
   label: string;
   readOnly?: boolean;
   onImage?: (file: File) => Promise<string | null>;
+  site?: BlogSite;
 }) {
   // The editor's handlers are set once: they reach the latest props and editor through refs.
   const onImageRef = useRef(onImage);
+  const siteRef = useRef(site);
   const editorRef = useRef<Editor | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     onImageRef.current = onImage;
+    siteRef.current = site;
   });
 
-  /** Uploads each file in turn and inserts it at `at` (or at the cursor), as it arrives. */
+  /**
+   * Uploads each file in turn and inserts it at `at` (or at the cursor), as it arrives; never
+   * inside a layout block (after it).
+   */
   async function insertImages(files: File[], at?: number, askAlt = false) {
     for (const file of files) {
       const src = await onImageRef.current?.(file);
@@ -132,8 +148,11 @@ export function RichTextEditor({
       if (!src || !current) continue;
       const alt = askAlt ? (window.prompt(ALT_QUESTION) ?? "").trim() : "";
       const image = { type: "image", attrs: { src, alt } };
-      if (at === undefined) current.chain().focus().insertContent(image).run();
-      else current.chain().insertContentAt(at, image).run();
+      const position = at ?? current.state.selection.from;
+      const where = imagePosition(current.state, position);
+      const chain = at === undefined ? current.chain().focus() : current.chain();
+      if (at === undefined && where === position) chain.insertContent(image).run();
+      else chain.insertContentAt(where, image).run();
     }
   }
 
@@ -169,7 +188,7 @@ export function RichTextEditor({
         return true;
       },
       // Images copied from other websites cannot be kept (a post holds its site's images only).
-      transformPastedHTML: (html) => html.replace(/<img\b[^>]*>/gi, ""),
+      transformPastedHTML: (html) => keepPastedImages(html, siteRef.current),
     },
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
   });
@@ -236,11 +255,28 @@ export function RichTextEditor({
                   void insertImages(files, undefined, true);
                 }}
               />
+              {BLOCKS.map((block) => (
+                <button
+                  key={block.kind}
+                  type="button"
+                  aria-label={`Insérer un bloc ${block.text}`}
+                  title={`Insérer un bloc « ${block.text} »`}
+                  disabled={!editor}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => editor && addBlock(editor, block.kind)}
+                  className="h-8 min-w-8 rounded-lg px-2 text-sm font-medium transition hover:bg-zinc-900/5"
+                >
+                  {block.text}
+                </button>
+              ))}
             </>
           )}
         </div>
       )}
-      <EditorContent editor={editor} />
+      {/* The blocks upload their photos like the toolbar's images. */}
+      <BlockUploadContext.Provider value={readOnly ? null : (onImage ?? null)}>
+        <EditorContent editor={editor} />
+      </BlockUploadContext.Provider>
     </div>
   );
 }

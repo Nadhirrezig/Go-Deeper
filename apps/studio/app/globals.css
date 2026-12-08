@@ -94,3 +94,83 @@ html {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
+
+/*
+ * Layout blocks (D2), as block-markup.ts writes them: the same rules lay out the editor's blocks
+ * and the preview. The content is a container: a narrow one (a phone) shows a block's parts one
+ * under the other, the text first.
+ */
+.blog-editor-content {
+  container-type: inline-size;
+}
+.blog-editor-content > [data-block] {
+  margin-block: 1.75em;
+}
+.blog-editor-content [data-block] figure {
+  margin: 0;
+  min-width: 0;
+}
+.blog-editor-content [data-block] figcaption {
+  margin-top: 0.5em;
+  font-size: 0.875em;
+  line-height: 1.5;
+  color: var(--color-muted-foreground);
+}
+.blog-editor-content [data-block="image-text"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25em 2em;
+  align-items: center;
+}
+.blog-editor-content [data-block="image-text"] img {
+  width: 100%;
+}
+/* The block's text: its own spacing (in the editor, Tiptap wraps it in one more <div>). */
+.blog-editor-content :is([data-block="image-text"] > div, [data-node-view-content-react]) > * + * {
+  margin-top: 0.75em;
+}
+.blog-editor-content
+  :is([data-block="image-text"] > div, [data-node-view-content-react])
+  > :first-child {
+  margin-top: 0;
+}
+.blog-editor-content [data-block="photos"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25em 1em;
+}
+.blog-editor-content [data-block="photos"] img {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+}
+@container (min-width: 34rem) {
+  .blog-editor-content [data-block="image-text"],
+  .blog-editor-content [data-block="photos"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .blog-editor-content [data-block="image-text"][data-side="left"] > figure {
+    order: -1;
+  }
+}
+/* The preview shows a photo not added yet (such a post cannot be published). */
+.blog-content-preview figure:not(:has(img)) {
+  display: grid;
+  min-height: 8rem;
+  place-items: center;
+  border: 2px dashed rgb(24 24 27 / 0.2);
+  border-radius: 12px;
+  color: var(--color-muted-foreground);
+  font-size: 0.875em;
+}
+.blog-content-preview figure:not(:has(img))::before {
+  content: "Photo à ajouter";
+}
+/* An empty "Image + texte" text, in the editor: where to write. */
+.blog-editor-content .blog-block-text p:only-child:has(> br:only-child)::before {
+  content: "Écrivez le texte à côté de la photo…";
+  float: left;
+  height: 0;
+  color: rgb(24 24 27 / 0.35);
+  pointer-events: none;
+}

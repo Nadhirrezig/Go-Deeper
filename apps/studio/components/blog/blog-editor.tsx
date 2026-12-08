@@ -787,6 +787,7 @@ export function BlogEditor({
               errors={errors.versions?.[tab]}
               onChange={(change) => update(tab, change)}
               onImage={uploadImage}
+              site={site}
             />
           </>
         ) : (
@@ -1016,11 +1017,13 @@ function VersionFields({
   errors,
   onChange,
   onImage,
+  site,
 }: {
   version: FormVersion;
   errors?: Partial<Record<BlogField, string>>;
   onChange: (change: Partial<FormVersion>) => void;
   onImage: (file: File) => Promise<string | null>;
+  site: BlogSite;
 }) {
   const id = (field: string) => `${version.locale}-${field}`;
   const describe = (field: BlogField, hint?: string) => ({
@@ -1085,6 +1088,7 @@ function VersionFields({
           onChange={(content) => onChange({ content })}
           label={`Contenu de ${versionName(version.locale)}`}
           onImage={onImage}
+          site={site}
         />
         {errors?.content && <p className="text-sm text-danger">{errors.content}</p>}
       </div>

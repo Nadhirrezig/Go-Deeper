@@ -12,6 +12,7 @@ import {
   coverToSite,
   coverToStudio,
   hasStudioImage,
+  keepPastedImages,
   toSiteImages,
   toStudioImages,
 } from "../lib/blog/images";
@@ -50,6 +51,17 @@ describe("image addresses: database ↔ studio", () => {
     expect(coverToSite(null, "vipvisa")).toBeNull();
     expect(coverToStudio(null, "vipvisa")).toBeNull();
     expect(coverToStudio("/api/r2/blog/x.webp", "vipvisa")).toBeNull();
+  });
+});
+
+describe("keepPastedImages", () => {
+  it("keeps only this site's images already in the studio", () => {
+    const own = `<img src="/blog-media/vipvisa/${ID}.webp" alt="a">`;
+    const html =
+      `<p>x</p>${own}<img src="/blog-media/goexperience/${ID}.webp">` +
+      `<img src="https://www.example.com/x.jpg"><img src="/blog-media/vipvisa/../x.webp">`;
+    expect(keepPastedImages(html, "vipvisa")).toBe(`<p>x</p>${own}`);
+    expect(keepPastedImages(html, undefined)).toBe("<p>x</p>");
   });
 });
 
