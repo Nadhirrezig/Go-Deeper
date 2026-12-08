@@ -17,13 +17,7 @@ export default async function NewBlogPostPage(props: {
   const { site } = await props.searchParams;
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-10 sm:px-8">
-      <Breadcrumb
-        items={[
-          { label: "Studio", href: "/" },
-          { label: "Blogs", href: "/blogs" },
-          { label: "Nouvel article" },
-        ]}
-      />
+      {/* The editor shows its own breadcrumb: it follows the post's title. */}
       {getBlogPool() ? (
         <BlogEditor
           post={{ site: isBlogSite(site) ? site : "vipvisa", versions: {} }}
@@ -32,7 +26,16 @@ export default async function NewBlogPostPage(props: {
           translate={translateConfigFromEnv() ? translateBlogVersionAction : undefined}
         />
       ) : (
-        <BlogDatabaseMissing />
+        <>
+          <Breadcrumb
+            items={[
+              { label: "Studio", href: "/" },
+              { label: "Blogs", href: "/blogs" },
+              { label: "Nouvel article" },
+            ]}
+          />
+          <BlogDatabaseMissing />
+        </>
       )}
     </main>
   );

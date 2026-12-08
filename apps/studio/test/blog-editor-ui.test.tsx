@@ -111,6 +111,27 @@ describe("BlogEditor: a new post", () => {
     });
   });
 
+  it("names the page after the post: breadcrumb and browser tab, also once saved", async () => {
+    const user = userEvent.setup();
+    render(<BlogEditor post={{ site: "vipvisa", versions: {} }} save={okSave("g-5")} />);
+    const current = () =>
+      within(screen.getByRole("navigation", { name: "Fil d’Ariane" })).getByText(
+        (_, element) => element?.getAttribute("aria-current") === "page",
+      );
+    expect(current().textContent).toBe("Nouvel article");
+    expect(document.title).toBe("Nouvel article — VipGroup Studio");
+
+    await user.type(screen.getByLabelText("Titre"), "Escapade à Tozeur");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe("Brouillon enregistré."),
+    );
+    expect(current().textContent).toBe("Escapade à Tozeur");
+    expect(document.title).toBe("Escapade à Tozeur — VipGroup Studio");
+    const blogs = screen.getByRole("link", { name: "Blogs" });
+    expect(blogs.getAttribute("href")).toBe("/blogs");
+  });
+
   it("checks before sending, and shows the server's answer on the right tab", async () => {
     const user = userEvent.setup();
     const save = vi.fn<Save>(async () => ({

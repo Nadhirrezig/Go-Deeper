@@ -20,6 +20,7 @@ import type {
   EditorVersion,
 } from "../../lib/blog/editor-view";
 import type { TranslateActionResult, TranslateField } from "../../lib/blog/translate";
+import { Breadcrumb } from "../ui/breadcrumb";
 import { buttonClass, inputClass } from "../ui/button";
 import { Modal } from "../ui/modal";
 import { RichTextEditor } from "./rich-text-editor";
@@ -565,6 +566,11 @@ export function BlogEditor({
   }
 
   const heading = versions.fr?.title || versions.en?.title || "Nouvel article";
+  // The page is named after the post (its breadcrumb below, and the browser tab), also once a new
+  // post is saved and takes its address without a reload.
+  useEffect(() => {
+    document.title = `${heading} — VipGroup Studio`;
+  }, [heading]);
   const current = versions[tab];
   const status = errors.form
     ? errors.form
@@ -591,6 +597,13 @@ export function BlogEditor({
 
   return (
     <div className="flex flex-col gap-6">
+      <Breadcrumb
+        items={[
+          { label: "Studio", href: "/" },
+          { label: "Blogs", href: "/blogs" },
+          { label: heading },
+        ]}
+      />
       <div className="flex flex-col gap-2">
         <h1 className="text-3xl font-semibold tracking-tight break-words">{heading}</h1>
         {groupId ? (

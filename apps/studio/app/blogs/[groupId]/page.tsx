@@ -34,13 +34,16 @@ export default async function BlogPostPage(props: { params: Promise<{ groupId: s
 
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-10 sm:px-8">
-      <Breadcrumb
-        items={[
-          { label: "Studio", href: "/" },
-          { label: "Blogs", href: "/blogs" },
-          { label: group?.versions[0]?.title ?? "Article" },
-        ]}
-      />
+      {/* The editor shows its own breadcrumb: it follows the post's title. */}
+      {(!pool || error || !group) && (
+        <Breadcrumb
+          items={[
+            { label: "Studio", href: "/" },
+            { label: "Blogs", href: "/blogs" },
+            { label: "Article" },
+          ]}
+        />
+      )}
       {!pool ? (
         <BlogDatabaseMissing />
       ) : error || !group ? (
