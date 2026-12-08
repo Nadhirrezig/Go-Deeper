@@ -865,6 +865,79 @@ describe("BlogEditor: starting templates (D4)", () => {
     });
   });
 
+  /** The post once its French version is saved (or online), as the server sends it back. */
+  const savedPost = (published = false): EditorPost => ({
+    groupId: "g-t",
+    site: "vipvisa",
+    source: "studio",
+    coverImage: null,
+    versions: {
+      fr: {
+        id: "row-fr",
+        updatedAt: "2026-12-08T10:00:00.000Z",
+        locale: "fr",
+        published,
+        hasPending: false,
+        title: "Visa Schengen : le guide",
+        description: "",
+        labels: [],
+        date: "2026-12-01",
+        content: guide.versions.fr.content,
+      },
+    },
+  });
+
+  it("keeps the template in the post's address once saved", async () => {
+    const user = userEvent.setup();
+    const replace = vi.spyOn(window.history, "replaceState");
+    start({ save: echoSave() });
+    await user.type(screen.getByLabelText("Titre"), "Visa Schengen : le guide");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(null, "", "/blogs/g-t?modele=guide-visa"),
+    );
+    replace.mockRestore();
+  });
+
+  it("gives back the version nobody wrote in when the saved post is opened again", async () => {
+    const user = userEvent.setup();
+    const save = echoSave();
+    render(<BlogEditor post={savedPost()} template={guide} save={save} />);
+    expect(tabs()).toEqual(["Français · Brouillon", "Anglais · Nouveau"]);
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    expect(content("en").value).toBe(guide.versions.en.content);
+    expect(placeholder("Titre")).toBe(guide.versions.en.hints.title);
+    expect((screen.getByLabelText("Date affichée") as HTMLInputElement).value).toBe("2026-12-01");
+
+    // It still waits: saving sends the French version only.
+    await user.click(screen.getByRole("tab", { name: /Français/ }));
+    await user.type(screen.getByLabelText("Titre"), " complet");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(sentLocales(save)).toEqual(["fr"]);
+  });
+
+  it("keeps the version nobody wrote in after « Publier… »", async () => {
+    const user = userEvent.setup();
+    const done = vi.fn<(input: unknown) => Promise<BlogEditorResult>>(async () => ({
+      ok: true,
+      post: savedPost(true),
+    }));
+    const actions = {
+      publish: done,
+      unpublish: done,
+      discard: done,
+      deleteVersion: done,
+      deletePost: done,
+    } satisfies BlogEditorActions;
+    render(<BlogEditor post={savedPost()} template={guide} save={echoSave()} actions={actions} />);
+    await user.click(screen.getByRole("button", { name: "Publier…" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Publier" }));
+    await waitFor(() => expect(tabs()).toEqual(["Français · En ligne", "Anglais · Nouveau"]));
+    await user.click(screen.getByRole("tab", { name: /Anglais/ }));
+    expect(content("en").value).toBe(guide.versions.en.content);
+  });
+
   it("translates into the untouched version without asking; once written in, it asks", async () => {
     const user = userEvent.setup();
     const translate = vi.fn<Translate>(async () => ({

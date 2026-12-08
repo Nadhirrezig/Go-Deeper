@@ -5,6 +5,7 @@ import { Breadcrumb } from "../../../components/ui/breadcrumb";
 import { getBlogPool } from "../../../lib/blog/db";
 import { getBlogPostGroup, type BlogPostGroup } from "../../../lib/blog/editor";
 import { toEditorPost } from "../../../lib/blog/editor-view";
+import { findBlogTemplate } from "../../../lib/blog/templates";
 import { saveBlogDraftAction, translateBlogVersionAction } from "../actions";
 import { blogEditorActions } from "../editor-actions";
 import { translateConfigFromEnv } from "../../../lib/blog/translate";
@@ -18,8 +19,16 @@ export async function generateMetadata(props: { params: Promise<{ groupId: strin
   return { title: `${group?.versions[0]?.title ?? "Article"} — VipGroup Studio` };
 }
 
-export default async function BlogPostPage(props: { params: Promise<{ groupId: string }> }) {
+/**
+ * A post in the editor. `?modele=` names the template it was started from (the editor puts it in
+ * the address at the first save): a version nobody wrote in yet comes back from it (D4).
+ */
+export default async function BlogPostPage(props: {
+  params: Promise<{ groupId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { groupId } = await props.params;
+  const template = findBlogTemplate((await props.searchParams).modele);
   const pool = getBlogPool();
   let group: BlogPostGroup | null = null;
   let error: string | undefined;
@@ -51,6 +60,7 @@ export default async function BlogPostPage(props: { params: Promise<{ groupId: s
       ) : (
         <BlogEditor
           post={toEditorPost(group)}
+          template={template}
           save={saveBlogDraftAction}
           actions={blogEditorActions}
           translate={translateConfigFromEnv() ? translateBlogVersionAction : undefined}

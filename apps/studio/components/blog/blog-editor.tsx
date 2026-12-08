@@ -130,8 +130,9 @@ const emptyVersion = (locale: BlogLocale, date: string): FormVersion => ({
 });
 
 /**
- * The versions to edit: the post's; a new post starts with its French version, or with both when
- * made from a template (D4).
+ * The versions to edit: the post's; a new post starts with its French version. With a template
+ * (D4), every version the post does not have yet starts from it: both for a new post, the one
+ * nobody wrote in yet when the post is reloaded or comes back from the server.
  */
 function initialVersions(
   post: EditorPost,
@@ -149,18 +150,22 @@ function initialVersions(
       };
     }
   }
-  if (versions.fr || versions.en) return versions;
-  if (!template) return { fr: emptyVersion("fr", today()) };
+  if (!template) return versions.fr || versions.en ? versions : { fr: emptyVersion("fr", today()) };
   for (const locale of LOCALES) {
+    if (versions[locale]) continue;
     const start = template.versions[locale];
     versions[locale] = {
-      ...emptyVersion(locale, today()),
+      ...emptyVersion(locale, versions[other(locale)]?.date ?? today()),
       content: start.content,
       template: start,
     };
   }
   return versions;
 }
+
+/** The address of a saved post; it keeps its template (D4), so a reload starts from it again. */
+const postAddress = (groupId: string, template?: BlogTemplate) =>
+  template ? `/blogs/${groupId}?modele=${template.id}` : `/blogs/${groupId}`;
 
 /**
  * A version still as its template made it: nothing written in it, never saved. Replacing it loses
@@ -212,7 +217,7 @@ export function BlogEditor({
   leave = (href) => window.location.assign(href),
 }: {
   post: EditorPost;
-  /** A new post's starting template (D4): both versions start from it. */
+  /** The template the post was started from (D4): a version the post does not have starts from it. */
   template?: BlogTemplate;
   save: (draft: unknown) => Promise<SaveBlogResult>;
   /** Publier, Dépublier, Annuler les modifications, Supprimer; absent, those buttons are not shown. */
@@ -413,7 +418,7 @@ export function BlogEditor({
       if (!groupId) {
         setGroupId(result.groupId);
         // The post now has its own address (no reload: the editor keeps its state).
-        window.history.replaceState(null, "", `/blogs/${result.groupId}`);
+        window.history.replaceState(null, "", postAddress(result.groupId, template));
       }
       setDirty(false);
       setNotice(noticeFor(result.versions));
@@ -424,7 +429,7 @@ export function BlogEditor({
 
   /** The editor as the server now has the post (after Publier, Dépublier…). */
   function reset(next: EditorPost) {
-    const fresh = initialVersions(next);
+    const fresh = initialVersions(next, template);
     setGroupId(next.groupId);
     setSite(next.site);
     setSource(next.source);
@@ -434,7 +439,9 @@ export function BlogEditor({
     setErrors({});
     setDirty(false);
     setTab((open) => (fresh[open] ? open : fresh.fr ? "fr" : "en"));
-    if (!groupId && next.groupId) window.history.replaceState(null, "", `/blogs/${next.groupId}`);
+    if (!groupId && next.groupId) {
+      window.history.replaceState(null, "", postAddress(next.groupId, template));
+    }
   }
 
   /** Runs a server action; the editor then shows the post as it now is, and `done` or the errors. */
