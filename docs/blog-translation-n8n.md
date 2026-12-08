@@ -34,6 +34,9 @@ Answer: HTTP 200 with JSON. The studio reads any of these shapes:
 - The content is HTML. Its images arrive as markers, `<img data-image="N" alt="…">`: the AI never
   sees an image address, and the studio puts each image back from its marker. A marker that does
   not come back is reported ("1 image(s) n'ont pas suivi").
+- The layout blocks ("Image + texte", "Deux photos") arrive the same way, as `<div data-block="N">`
+  around their text, `<figure>` and `<figcaption>`: their settings stay in the studio. A block whose
+  marker does not come back is reported ("1 bloc(s) de mise en page n’ont pas suivi").
 - The studio waits 2 minutes at most per call. 401 / 403 = wrong key, 404 = workflow not active
   (or wrong address), any other error = "a échoué (code)".
 
@@ -61,7 +64,8 @@ Translate the text you receive into {{ $json.body.to === 'en' ? 'English' : 'Fre
 ```
 - The text may be HTML. Keep every tag exactly as it is, in the same order, with the same
   attributes. Translate only the text between tags and the alt attribute of <img> tags.
-- Never change, add or remove an <img> tag or its data-image attribute.
+- Never change, add or remove an <img> tag or its data-image attribute, nor a <div> tag or its
+  data-block attribute.
 - Keep brand names as they are: VIP Visa, VIP Destinations, GO Experience, VIP Group. Keep numbers,
   prices, dates, e-mail addresses and links.
 - A list of labels separated by commas stays a list separated by commas.

@@ -282,7 +282,42 @@ Decisions:
   `window.confirm`, "Ajouter la version …". A missing version's tab reads "à créer" and offers
   "Écrire la version … vous-même"; the site select is off while busy. Tests: `blog-editor-ui`
   (both directions, confirmation, online target → `pending`, unsure fields, typing during a
-  translation, failure, no title, not set up, by hand), `blog-publish-ui`.
+  translation, failure, no title, not set up, by hand), `blog-publish-ui`. Fixed after D1: the
+  editor shows the post page's breadcrumb and names the browser tab after the post's title (also
+  once a new post is saved and takes its address without a reload); the pages show their own
+  breadcrumb only when there is no editor (no database, read error, unknown post).
+- Done in D2: `lib/blog/block-markup.ts` (the blocks' HTML, no imports: `<div data-block="image-text"
+  data-side="left|right"><div>text</div><figure><img></figure></div>` and `<div
+  data-block="photos">` with two `<figure>`, a `<figcaption>` when captioned; a photo not added yet
+  is a `<figure>` without `<img>`; `blockAttributes`, `emptyPhotoSlots`), `lib/blog/blocks.ts`
+  (Tiptap nodes, no React: `doc` = `(block | layout)+`, so blocks stay at the top level, never in a
+  list, a quote or another block; `imageText` (text: paragraphs, titles, lists, quotes…; attributes
+  side, src, alt), `photos` (atom; `photos`: two `{ src, alt, caption }`); `blogContentExtensions`;
+  `newLayoutBlock`; `insertLayoutBlock`: in place of the empty paragraph holding the cursor, else
+  after its top-level block, the cursor into the block's text (after "Deux photos": into the
+  paragraph that follows, added if needed); `imagePosition`: an image never goes inside a block,
+  after it), `components/blog/block-views.tsx` (React node views: a bar with the block's name,
+  "Photo à gauche / à droite" (`aria-pressed`) and "Supprimer"; photo places to click or drop a
+  file on, "Changer la photo", "Description" (the alt, asked like the toolbar's images), caption
+  fields; uploads through `BlockUploadContext`; the controls carry `data-block-ui` and keep their
+  events from ProseMirror (`stopEvent`)). Toolbar: "Image + texte", "Deux photos". Pasted HTML
+  keeps this site's studio images (`keepPastedImages`), so a block or image cut and pasted keeps its
+  photos. `cleanBlogHtml` keeps `div` (a known block's attributes only), `figure`, `figcaption`.
+  Translation: block tags travel as `<div data-block="N">` markers (`protectBlocks` /
+  `restoreBlocks`); `missingBlocks` → "N bloc(s) de mise en page n’ont pas suivi, refaites-les".
+  `publishProblems`: a photo missing in a block refuses publishing ("Une photo manque dans un
+  bloc : ajoutez-la, ou supprimez le bloc, avant de publier."). `globals.css`: `.blog-editor-content`
+  is a container (`container-type: inline-size`), under 34rem a block's parts stack, text first;
+  "Image + texte" keeps the photo's ratio, "Deux photos" crops to 4:5; the preview
+  (`blog-content-preview`) shows a missing photo as "Photo à ajouter". Sites unchanged: until they
+  take the design over, vipvisa shows a block's parts one under the other (Tailwind's preflight),
+  photos at their own ratio. Tests: `blog-blocks` (HTML in and out, nesting, insertion),
+  `blog-blocks-ui` (the real editor in jsdom: insert, upload, side, description, caption, delete,
+  image after a block, read only), `blog-html`, `blog-translate`, `blog-publish`, `blog-images`;
+  driven in Chromium against a local copy of the table, a stand-in R2 and a stand-in workflow
+  (build a post, publish refused while a photo is missing, save, reload, preview at computer and
+  phone widths, translate, publish; a file dropped on a place and into a block's text, Backspace in
+  a caption, a block selected, cut and pasted).
 
 ## Module 2 — Flipbooks (done)
 
