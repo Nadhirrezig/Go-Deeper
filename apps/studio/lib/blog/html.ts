@@ -2,6 +2,7 @@ import type { BlogLocale } from "@vipgroup/shared";
 import sanitizeHtml from "sanitize-html";
 import { blockAttributes } from "./block-markup";
 import { isSiteImageSrc } from "./images";
+import { readTimeLabel } from "./post-meta";
 
 /**
  * What a post's HTML may hold once saved: what the editor makes. The sites render it as it is, so
@@ -89,7 +90,5 @@ export function plainText(html: string): string {
 }
 
 export function readTime(html: string, locale: BlogLocale): string {
-  const words = plainText(html).split(/\s+/).filter(Boolean).length;
-  const minutes = Math.max(1, Math.ceil(words / 200));
-  return locale === "fr" ? `${minutes} min de lecture` : `${minutes} min read`;
+  return readTimeLabel(plainText(html).split(/\s+/).filter(Boolean).length, locale);
 }
