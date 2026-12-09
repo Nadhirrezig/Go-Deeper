@@ -241,6 +241,32 @@ Decisions taken for Module 1:
   guide in `docs/blog-n8n-drafts.md`. Tests: `n8n-blog-drafts` (the Code nodes with a stand-in for
   n8n's `$` / `$input` / `itemMatching`, the SQL on PostgreSQL, then the studio's list, editor and
   save on the result).
+- Done in B9 (goexperience, branch `claude/compassionate-maxwell-gt1po0`; decisions: the studio's
+  design, `@neondatabase/serverless` 1.0.2 as vipvisa, « Blog » in the header menu, languages as
+  vipvisa (option A)): `src/lib/blog-post.ts` (no imports: types, `rowToPost`, `textToHtml`,
+  `postHtml` (photos `loading="lazy"`), `postDate` / `postMeta` "3 déc. 2026 · 4 min de lecture" in
+  the post's language, `blogPostLookup`, `absoluteImageUrl`), `src/lib/blog.ts` (`BLOG_DATABASE_URL`,
+  none → no post and a warning; `site = 'goexperience' AND status = 'published'` only;
+  `getBlogPosts(locale)`, `findBlogPost(slug, locale)` as vipvisa; date as `to_char`; each read in
+  `unstable_cache` 60 s (tag `blog`) and React `cache()`). `r2-objects.ts`: `blog/<lowercase
+  uuid>.webp` → `blog-image`, `blogImageHeaders` (WebP, a year `immutable`, Vercel CDN one day).
+  Pages (`force-dynamic`, so the build never reaches Neon): `/[locale]/blog` (dark band, cards with
+  cover 16:10, labels, title, description, date · reading time; a post of the other language has
+  `lang` and "En anglais" / "In French") and `/[locale]/blog/[slug]` (`BlogArticle`: the cover as a
+  hero, `min-h max(78svh, 560px)`, darkened top and bottom, « Tous les articles », labels, serif
+  title, date · reading time; without cover the dark band; "Cet article n'existe qu'en …" when
+  shown in the other language; the description as the lead; `.blog-content` in `globals.css`: a
+  44rem column, blocks 68rem, two columns from a 40rem container, text first below it, empty
+  photo places hidden). Metadata: canonical = the post's own language's address, hreflang per
+  published version, x-default French, `og:image` / `summary_large_image` from the cover; no
+  JSON-LD nor sitemap yet (Later). Redirect 307 to this language's version; 404 for drafts, other
+  sites and unknown slugs. Header: « Blog » link (desktop and phone menu, `aria-current="page"`).
+  Texts in `messages` (`blog`, `meta.blog`, `nav.blog`). Tests: `blog-post.test.ts`,
+  `r2-objects.test.ts`; driven in Chromium: a « Récit de voyage » written and published in the
+  studio (cover and 4 block photos to a stand-in R2), then the site on a local copy of the table
+  through the Neon driver (lists in both languages, badges, redirects, 404s, hero, blocks side by
+  side and stacked on a phone, metadata, menu link, a `text` post). Already true before B9:
+  goexperience's `pnpm lint` fails (no ESLint config).
 
 ### Studio blog editor redesign (D1–D4, before B9)
 
@@ -248,7 +274,7 @@ Asked by Nadhir on 2026-12-07: more modern posts (text and photos side by side),
 post's header, one translation button, a Canva-like way of building a post. **Studio only:** the
 editor and its preview (`/blogs/<id>/apercu/<locale>`) show the new design; no site changes until
 Nadhir approves it, then vipvisa, B9 and B10 take it over (until then a site shows new blocks one
-under the other).
+under the other). Approved for B9 on 2026-12-09: goexperience shows it; vipvisa still does not.
 
 | Step | Content |
 | --- | --- |
