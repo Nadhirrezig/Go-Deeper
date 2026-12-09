@@ -316,6 +316,26 @@ Decisions taken for Module 1:
   hreflang between versions, 404 for drafts and unknown slugs). Found for SEO1: vipvisa's English
   addresses are `/en/…` (`localePrefix` "always": `/blog/…` answers 307), yet its canonical for an
   English post is `https://vipvisa.tn//blog/<slug>` and its hreflang / sitemap use `/blog/…`.
+- Done in SEO1 (vipvisa; decisions: keep the `/en/` addresses, fix every page, breadcrumb markup
+  only, nothing shown to visitors): `src/lib/seo.ts` (type imports only: `SITE_URL` from
+  `NEXT_PUBLIC_BASE_URL`, default `https://vipvisa.tn`; `localeUrl` (`/en`, `/fr/contact`…),
+  `blogPostUrl`, `pageAlternates` (canonical, en / fr, x-default English), `postAlternates`
+  (canonical = the post's own language's page, also when `/en` shows a French-only post;
+  language links only when both versions are published), `crumbNames` (Home / Accueil, Blog,
+  Contact us / Contactez-nous), `breadcrumbList`, `SITEMAP_PAGES`, `sitemapEntries`). Pages: home,
+  contact, chat (its own `generateMetadata`: it inherited the home page's canonical), blog list
+  and posts take their canonical, language links and `og:url` from it; the `[locale]` layout no
+  longer sets any. Breadcrumb JSON-LD in the page's language on home, contact, blog list and posts
+  (Accueil › Blog › title); the blog list's `Blog` JSON-LD and the Article's `mainEntityOfPage`
+  use each post's canonical; the API's answer names `/en/blog/<slug>`. `app/sitemap.ts`
+  (`revalidate` 3600): the 4 pages in both languages with their language links, then every
+  published row once at its own address (`getSitemapPosts` in `lib/blog.ts`: `updated_at` in UTC,
+  the versions' slugs) with the other version's link; the blog list dated by its newest post;
+  without the database, the pages only (logged). `NEXT_PUBLIC_SITE_URL` is no longer read; the
+  unused `lib/sitemap.ts` and `lib/sitemap-data.ts` are removed. `robots.ts` unchanged. Tests:
+  `seo.test.ts`; checked on a local build against a local copy of the table: 24 sitemap entries
+  (8 pages, 16 posts), every address and language link in it answering 200 without a redirect,
+  each page's canonical, hreflang, `og:url` and breadcrumb in both languages.
 
 ### Studio blog editor redesign (D1–D4, before B9)
 
