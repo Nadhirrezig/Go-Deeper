@@ -336,6 +336,21 @@ Decisions taken for Module 1:
   `seo.test.ts`; checked on a local build against a local copy of the table: 24 sitemap entries
   (8 pages, 16 posts), every address and language link in it answering 200 without a redirect,
   each page's canonical, hreflang, `og:url` and breadcrumb in both languages.
+- Done in SEO2 (goexperience; decisions: blog only, for the sitemap and the breadcrumbs; its
+  addresses were already right: canonical and language links on every page, `/fr` / `/en`,
+  x-default French): `src/lib/blog-seo.ts` (type imports only, the origin passed in: `blogUrl`,
+  `blogPostUrl`, `postLanguages` (each published version, x-default French else English; the post
+  page's language links come from it too), `breadcrumbList`, `SitemapPost`, `blogSitemapEntries`:
+  the blog in both languages dated by its newest post, then every published row once at its own
+  address with its versions' links). `getSitemapPosts` in `lib/blog.ts` (`updated_at` in UTC,
+  `unstable_cache` 60 s, tag `blog`). `app/sitemap.ts` is `force-dynamic` (the build never reaches
+  Neon); a failed read is logged and the pages stay listed. Breadcrumb JSON-LD in the page's
+  language: Accueil › Blog on the list, Accueil › Blog › title on a post (the page's own address
+  last, also when it shows the other language's post). Home and journeys unchanged (still dated at
+  each request); flipbooks not in the sitemap. Tests: `blog-seo.test.ts`; checked on a local build
+  against a local copy of the table: 16 sitemap entries (10 pages, 2 blog lists, 4 posts; the draft
+  left out), every address and language link answering 200 without a redirect, each blog page's
+  canonical, hreflang, `og:url` and breadcrumb in both languages, 307 and 404 as before.
 
 ### Studio blog editor redesign (D1–D4, before B9)
 
