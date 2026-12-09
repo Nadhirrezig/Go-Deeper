@@ -267,6 +267,32 @@ Decisions taken for Module 1:
   through the Neon driver (lists in both languages, badges, redirects, 404s, hero, blocks side by
   side and stacked on a phone, metadata, menu link, a `text` post). Already true before B9:
   goexperience's `pnpm lint` fails (no ESLint config).
+- Done in B10 (event.vip, branch `claude/compassionate-maxwell-gt1po0`; decisions: the studio's
+  design in VIP Destinations' navy, gold and Inter, `@neondatabase/serverless` 1.0.2, each address
+  keeps its own language): the site's language is the `NEXT_LOCALE` cookie and its addresses have
+  none, so a redirect by cookie would hide the English versions from search engines (no cookie =
+  French). `src/lib/blog-post.ts` (as goexperience's, without `blogPostLookup`: `toBlogPostPage`,
+  `otherLocale`, `blogVersionLink(page, visitor)` → `other` (post in the visitor's language, link to
+  the other version), `also` (post in the other language, the visitor's exists), `only`, or null;
+  `blogAlternates` (hreflang per version, x-default French, none for a single address)),
+  `src/lib/blog.ts` (`site = 'vipdestinations' AND status = 'published'`; list as vipvisa's
+  option A for the cookie's language; a slug shows its own row, the cookie's language first only
+  when both versions share the slug; `unstable_cache` 60 s, tag `blog`, React `cache()`).
+  `r2-objects.ts`: `blog/<lowercase uuid>.webp` → `blog-image` (`blogImageHeaders`: WebP, a year
+  `immutable`, Vercel CDN one day); other images under `blog/` stay photos. Pages
+  (`force-dynamic`): `/blog` replaces the placeholder (eyebrow, title, gold bar, intro, cards 16:10
+  with an "En anglais" / "In French" badge) and `/blog/[slug]` (`components/blog/BlogArticle`: hero
+  `min-h max(70svh, 520px)` below the solid header, labels, bold title, gold bar, date · reading
+  time; "Read in English" / "Lire en français" (`lang`, `hreflang`) beside « Tous les articles »;
+  in the other language a note "Cet article existe aussi en … : Le lire en …" or "n'existe qu'en
+  …"; `.blog-content` in `globals.css`: links navy with a gold underline, quotes in Cormorant).
+  Metadata: "<title> | VIP EVENTS", canonical = the address, `og:locale` the post's,
+  `og:image` / `summary_large_image` from the cover. Header and search already linked `/blog`.
+  Tests: `blog-post.test.ts`, `r2-objects.test.ts`; driven in Chromium: an « Événement » written
+  and published in the studio (cover and 3 block photos to a stand-in R2's `vipdestinations`
+  bucket), then the site on a local copy of the table through the Neon driver (both cookies, note
+  link, switcher, English only, text post, shared slug, drafts and other sites 404, phone).
+  Already true before B10: event.vip's `pnpm lint` fails (ESLint not installed, no config).
 
 ### Studio blog editor redesign (D1–D4, before B9)
 
@@ -274,7 +300,8 @@ Asked by Nadhir on 2026-12-07: more modern posts (text and photos side by side),
 post's header, one translation button, a Canva-like way of building a post. **Studio only:** the
 editor and its preview (`/blogs/<id>/apercu/<locale>`) show the new design; no site changes until
 Nadhir approves it, then vipvisa, B9 and B10 take it over (until then a site shows new blocks one
-under the other). Approved for B9 on 2026-12-09: goexperience shows it; vipvisa still does not.
+under the other). Approved for B9 on 2026-12-09: goexperience and vipdestinations (B10) show it;
+vipvisa still does not.
 
 | Step | Content |
 | --- | --- |

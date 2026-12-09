@@ -321,14 +321,14 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   **Publier…** again; **Annuler les modifications** goes back to what is online. **Dépublier**
   takes a version off its site (it becomes a draft again, with its changes). **Aperçu** opens the
   saved version in a new tab (its unpublished changes included) in the new design, with its own
-  **Ordinateur** / **Téléphone**. goexperience.travel shows posts in this design; vipvisa.tn takes
-  it over later, and until then shows a block's parts one under the other.
+  **Ordinateur** / **Téléphone**. goexperience.travel and www.vipdestinations.fr show posts in this
+  design; vipvisa.tn takes it over later, and until then shows a block's parts one under the other.
   **Supprimer cette version** deletes a draft version when the post has two; **Supprimer
   l’article** deletes the post, all its versions and the images only it used (from its site's
   bucket), and is refused while a version is online. Every one of these asks first. vipvisa.tn
-  shows a change at once, goexperience.travel (`/fr/blog`, `/en/blog`) within a minute; VIP
-  Destinations shows its posts from B10. goexperience.travel needs `BLOG_DATABASE_URL` (the same
-  Neon connection string) in its Vercel settings.
+  shows a change at once, goexperience.travel (`/fr/blog`, `/en/blog`) and www.vipdestinations.fr
+  (`/blog`) within a minute. Both need `BLOG_DATABASE_URL` (the same Neon connection string) in
+  their Vercel settings.
 - **Images** (post page): the cover (**Ajouter une photo de couverture**, or a photo dropped on the
   header; **Changer la photo** / **Retirer la couverture** on it), shown at the top of the post, on
   its card and in shared links, and **Image** in **+ Ajouter**, which also asks for a one-line
