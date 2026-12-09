@@ -321,8 +321,8 @@ On the office PC it runs with Docker (above). For development, start it with `pn
   **Publier…** again; **Annuler les modifications** goes back to what is online. **Dépublier**
   takes a version off its site (it becomes a draft again, with its changes). **Aperçu** opens the
   saved version in a new tab (its unpublished changes included) in the new design, with its own
-  **Ordinateur** / **Téléphone**. goexperience.travel and www.vipdestinations.fr show posts in this
-  design; vipvisa.tn takes it over later, and until then shows a block's parts one under the other.
+  **Ordinateur** / **Téléphone**. vipvisa.tn, goexperience.travel and www.vipdestinations.fr show
+  posts in this design.
   **Supprimer cette version** deletes a draft version when the post has two; **Supprimer
   l’article** deletes the post, all its versions and the images only it used (from its site's
   bucket), and is refused while a version is online. Every one of these asks first. vipvisa.tn

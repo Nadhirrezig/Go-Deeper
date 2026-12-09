@@ -47,7 +47,11 @@ studio ──create / edit / publish──▶ blog_posts (vipvisa's Neon databas
 | D1–D4 | Go-Deeper | Studio editor redesign, before B9: one "Traduire" button, layout blocks, canvas with a hero cover, templates (section below) |
 | B9 | goexperience | `/[locale]/blog` and `/[locale]/blog/[slug]` read the published `goexperience` posts |
 | B10 | event.vip | `/blog` and `/blog/[slug]` read the published `vipdestinations` posts |
-| Later | | Scheduled publishing · AI images · n8n workflows for VIP Destinations and GO Experience · sitemap and SEO markup · drop the transitional column defaults (after B2 and B8) |
+| B11 | vipvisa | Post pages in the studio's design (cover hero, layout blocks side by side) |
+| SEO1 | vipvisa | Sitemap with every published post in both languages · breadcrumb markup |
+| SEO2 | goexperience | Same as SEO1 |
+| SEO3 | event.vip | Same as SEO1 · `robots.txt` |
+| Later | | Scheduled publishing · AI images · n8n workflows for VIP Destinations and GO Experience · Article markup · drop the transitional column defaults (after B2 and B8) |
 
 Decisions taken for Module 1:
 - **One shared table:** vipvisa's existing Neon table `blog_posts`, extended: columns are added,
@@ -293,6 +297,25 @@ Decisions taken for Module 1:
   bucket), then the site on a local copy of the table through the Neon driver (both cookies, note
   link, switcher, English only, text post, shared slug, drafts and other sites 404, phone).
   Already true before B10: event.vip's `pnpm lint` fails (ESLint not installed, no config).
+- Done in B11 (vipvisa, branch `claude/compassionate-maxwell-gt1po0`; asked on 2026-12-09 with the
+  SEO steps, one site per step): the post page takes the studio's design in VIP VISA's black,
+  orange and Montserrat. `src/lib/blog-view.ts` (no runtime imports: `textToHtml`, `postHtml` (photos
+  `loading="lazy"`), `postDate` / `postMeta` "3 déc. 2026 · 4 min de lecture" in the post's
+  language). `blog-article.tsx` is now a server component: the cover as a hero (`min-h
+  max(78svh, 560px)`, darkened top and bottom, under the transparent navbar), else the dark band
+  `#0a0c10`; « Tous les articles » / "All articles", labels, bold title, orange bar, date · reading
+  time; "Cet article n’existe qu’en …" when shown in the other language; the description as the
+  lead; `.blog-content` in `globals.css` (`@layer components`: links black with an orange
+  underline, orange list markers and quote border, blocks as goexperience's). The author card and
+  the "Back to All Articles" button are gone. Texts in `messages` (`blog`). List page, cards,
+  metadata and JSON-LD unchanged. Tests: `blog-view.test.ts`; driven in Chromium: a « Guide visa »
+  written and published in the studio (cover, the template's "Image + texte" photo and a "Deux
+  photos" block from the menu, to a stand-in R2's `vipvisa` bucket), then the site on a local copy
+  of the table through the Neon driver (hero, blocks side by side and stacked text first on a
+  phone, no sideways scroll, the note on `/en`, an n8n text post without cover, redirects and
+  hreflang between versions, 404 for drafts and unknown slugs). Found for SEO1: vipvisa's English
+  addresses are `/en/…` (`localePrefix` "always": `/blog/…` answers 307), yet its canonical for an
+  English post is `https://vipvisa.tn//blog/<slug>` and its hreflang / sitemap use `/blog/…`.
 
 ### Studio blog editor redesign (D1–D4, before B9)
 
@@ -301,7 +324,7 @@ post's header, one translation button, a Canva-like way of building a post. **St
 editor and its preview (`/blogs/<id>/apercu/<locale>`) show the new design; no site changes until
 Nadhir approves it, then vipvisa, B9 and B10 take it over (until then a site shows new blocks one
 under the other). Approved for B9 on 2026-12-09: goexperience and vipdestinations (B10) show it;
-vipvisa still does not.
+vipvisa too since B11 (asked by Nadhir on 2026-12-09).
 
 | Step | Content |
 | --- | --- |
