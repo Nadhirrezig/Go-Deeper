@@ -351,6 +351,27 @@ Decisions taken for Module 1:
   against a local copy of the table: 16 sitemap entries (10 pages, 2 blog lists, 4 posts; the draft
   left out), every address and language link answering 200 without a redirect, each blog page's
   canonical, hreflang, `og:url` and breadcrumb in both languages, 307 and 404 as before.
+- Done in SEO3 (event.vip; decisions: fix home and contact's addresses; sitemap = home, contact,
+  blog and posts, brochures left out; breadcrumbs on the blog only; robots.txt keeps crawlers out
+  of `/api/` but `/api/r2/`): `src/lib/seo.ts` (imports only the pure `blog-post.ts` and `site.ts`:
+  `pageUrl` (`pageUrl("/")` = `https://www.vipdestinations.fr/`), `HOME_URL`, `CONTACT_URL`,
+  `BLOG_URL`, `blogPostUrl`, `crumbNames` (Accueil / Home, Blog), `breadcrumbList`,
+  `blogBreadcrumb(locale)`, `postBreadcrumb(post)` (the post's own language, the language of its
+  address), `SitemapPost`, `sitemapEntries`: home, contact, the blog dated by its newest post, then
+  each post address once with `blogAlternates`' links; a slug both rows share is listed once,
+  dated by the newer, with the French row's links, what a crawler without cookie reads there).
+  `src/lib/site-metadata.ts` (`siteOpenGraph`: the layout's share card without an address; home
+  and contact spread it and add their `url`, as a page's `openGraph` replaces its layout's). The
+  layout's `og:url` `https://vip-events.com` (V3, left as is) is gone; home and contact have their
+  canonical. `getSitemapPosts` in `lib/blog.ts` (`updated_at` in UTC, `unstable_cache` 60 s, tag
+  `blog`). `app/sitemap.ts` (`force-dynamic`; a failed read is logged, the pages stay listed).
+  `app/robots.ts`: `Allow: /`, `Allow: /api/r2/`, `Disallow: /api/` (the longest rule wins; X's
+  link-preview bot obeys robots.txt and needs the covers), `Sitemap:`. Pages have no language links
+  (one address for both languages). Tests: `seo.test.ts`; checked on a local build against a local
+  copy of the table, without cookie and with `NEXT_LOCALE=en`: 8 sitemap entries (3 pages, 5 post
+  addresses; the shared slug once, the draft left out), every address and language link answering
+  200 without a redirect, each page's canonical, hreflang, `og:url` and breadcrumb, no page naming
+  vip-events.com, 404 for drafts and unknown slugs.
 
 ### Studio blog editor redesign (D1–D4, before B9)
 
